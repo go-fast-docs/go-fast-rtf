@@ -183,7 +183,10 @@ const (
 
 // altNote is what a picture gives with ImagesNone, where its image block
 // would stand: its alternative text as a note of type attribute, at the
-// picture's location (core's ImagesNone). The text may be empty when the
+// picture's location (core's ImagesNone), with nothing else of the image
+// on it. It carries the display reason the image block carries with
+// images on: hidden where its shape declares it, which openShape gives
+// to every block of the shape. The text may be empty when the
 // picture is its shape's, whose own description it takes where the shape
 // ends (openShape); a note left with no text is not given.
 func altNote(text string, loc gofastcore.Location) gofastcore.Block {
