@@ -83,6 +83,7 @@ func appendRune(b []byte, c rune) []byte {
 func (f *flow) add(c rune, g *group) {
 	r := f.r
 	f.lastP = g.p
+	f.lastP.lang = g.c.lang
 	if g.c.deleted {
 		if len(f.del) == 0 {
 			f.delAuthor, f.delDate = r.revAuthor(g.c.revDel), dttm(g.c.dttmDel)
