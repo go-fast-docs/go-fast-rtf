@@ -42,7 +42,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
 		format   = flags.String("format", "json", "what to print: json, markdown or text")
 		output   = flags.String("o", "", "write to this file instead of standard output")
-		images   = flags.String("images", "meta", "pictures: meta (a block for each, with its size and alternative text), data (their bytes too) or none")
+		images   = flags.String("images", "meta", "pictures: meta (a block for each, with its size and alternative text), data (their bytes too) or none (no block; a picture's alternative text is kept as a note)")
 		spans    = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans")
 		maxDepth = flags.Int("max-group-depth", 0, "how deeply groups may nest (0: the default, 1024; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "bytes of picture and object data kept, and of encapsulated HTML (0: the default, 1 GiB; -1: no limit)")

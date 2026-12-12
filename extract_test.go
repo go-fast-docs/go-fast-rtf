@@ -405,8 +405,10 @@ func TestPictures(t *testing.T) {
 	if d := blocks(doc)[1].Image.Data; len(d) != len(png)/2 {
 		t.Errorf("data %d bytes", len(d))
 	}
+	// With ImagesNone there is no image block; the picture's alternative
+	// text is kept as a note (TestAltTextWithImagesNone).
 	doc = extract(t, src, &gofastcore.Options{Images: gofastcore.ImagesNone})
-	if len(blocks(doc)) != 1 {
+	if bs := blocks(doc); len(bs) != 2 || bs[1].Kind != gofastcore.KindNote || bs[1].Text != "A red dot" || bs[1].Image != nil {
 		t.Errorf("ImagesNone gave %s", dump(doc))
 	}
 	doc = extract(t, wrap(`{\pict\pngblip `+png+`}`), nil)
@@ -666,7 +668,8 @@ func TestShapeInTextBox(t *testing.T) {
 // TestShapePictureFirst checks core's rule for authors 10: where one shape
 // holds a picture and a text box, its image block comes first and the
 // text follows; with ImagesNone the text stands where it would have
-// followed. A shape in a group keeps its picture with its text.
+// followed, after the note of the picture's alternative text. A shape in
+// a group keeps its picture with its text.
 func TestShapePictureFirst(t *testing.T) {
 	order := func(src string, opts *gofastcore.Options) string {
 		doc := extract(t, wrap(src), opts)
@@ -683,7 +686,7 @@ func TestShapePictureFirst(t *testing.T) {
 	if got, want := order(shape, nil), "paragraph:Before after image:Logo paragraph:Caption"; got != want {
 		t.Errorf("shape:\n got %s\nwant %s", got, want)
 	}
-	if got, want := order(shape, &gofastcore.Options{Images: gofastcore.ImagesNone}), "paragraph:Before after paragraph:Caption"; got != want {
+	if got, want := order(shape, &gofastcore.Options{Images: gofastcore.ImagesNone}), "paragraph:Before after note:Logo paragraph:Caption"; got != want {
 		t.Errorf("ImagesNone:\n got %s\nwant %s", got, want)
 	}
 	// The text box before the picture in the file: the picture still

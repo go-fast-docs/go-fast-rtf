@@ -89,9 +89,15 @@ func (r *reader) openShape(g *group) {
 			r.linkedInFields(true)
 		}
 		for _, b := range s.images {
-			if b.Kind == gofastcore.KindImage && b.Text == "" && s.alt != "" {
+			note := isAltNote(&b)
+			if (b.Kind == gofastcore.KindImage || note) && b.Text == "" && s.alt != "" {
 				b.Text = s.alt
 				altUsed = true
+			}
+			if note && b.Text == "" {
+				// With ImagesNone, a picture with no alternative text of
+				// its own or of its shape gives nothing.
+				continue
 			}
 			if b.Image != nil && b.Image.Href == "" && s.href != "" {
 				// A shape with a hyperlink of its own: its picture is a
@@ -165,6 +171,31 @@ func (r *reader) inShapeBox() bool {
 
 // altCut is what a cut wzDescription is reported as.
 const altCut = "picture and shape descriptions (wzDescription) are cut at"
+
+// attrAttribute is the key, on a note of type attribute, of the name the
+// format gives the text (go-fast-core's README, note types); altName is
+// that name for a picture's alternative text: the shape property
+// wzDescription, of the picture's \picprop or of its shape.
+const (
+	attrAttribute = "attribute"
+	altName       = "wzDescription"
+)
+
+// altNote is what a picture gives with ImagesNone, where its image block
+// would stand: its alternative text as a note of type attribute, at the
+// picture's location (core's ImagesNone). The text may be empty when the
+// picture is its shape's, whose own description it takes where the shape
+// ends (openShape); a note left with no text is not given.
+func altNote(text string, loc gofastcore.Location) gofastcore.Block {
+	return gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Loc: loc,
+		Attrs: map[string]string{gofastcore.AttrNoteType: gofastcore.NoteAttribute, attrAttribute: altName}}
+}
+
+// isAltNote reports whether b is the note of a picture's alternative
+// text (altNote).
+func isAltNote(b *gofastcore.Block) bool {
+	return b.Kind == gofastcore.KindNote && b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteAttribute
+}
 
 // displayWhole gives the whole of block b the reason d, taking it off the
 // spans and table regions that had it for part of the block (core's
@@ -483,7 +514,8 @@ func (r *reader) endPict(p *pict) {
 	}
 	r.sawImage = true
 	// The text of WordArt drawn as this picture follows it (core's rule
-	// for authors 10), and stands alone with ImagesNone.
+	// for authors 10); with ImagesNone it follows the note of the
+	// picture's alternative text, or stands alone where there is none.
 	defer func() {
 		for _, b := range r.wordArtBlocks(p.wordArt, p.wordArtBuf, r.groupLoc(p.at)) {
 			if r.shape != nil && !r.inShapeBox() {
@@ -494,6 +526,21 @@ func (r *reader) endPict(p *pict) {
 		}
 	}()
 	if r.opts.Images == gofastcore.ImagesNone {
+		// No image block: the picture's alternative text is kept, as a
+		// note where the block would stand (core's ImagesNone), the
+		// picture's own or, for a shape's picture, the shape's, which is
+		// known where the shape ends. No text, no note.
+		b := altNote(cleanText(p.alt), r.groupLoc(p.at))
+		if b.Text != "" {
+			r.cutBuf(atBody, altCut, p.altBuf)
+		}
+		switch {
+		case r.shape != nil && !r.inShapeBox():
+			// Its cost is held where the shape ends, if it is given.
+			r.shape.images = append(r.shape.images, b)
+		case b.Text != "":
+			r.deliver(r.top().flow, b)
+		}
 		return
 	}
 	r.pictN++
