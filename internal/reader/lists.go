@@ -51,10 +51,13 @@ type ltUnit struct {
 
 // levelRaw is what this library keeps of a level until its template is
 // written: \leveltext as read, and the code page of the level's font (0
-// for the document's).
+// for the document's); and the language the level states for its number
+// (\lang, \langnp among its character properties; 0 for none), which is
+// kept with the list (keepLangs).
 type levelRaw struct {
-	raw []ltUnit
-	cp  int
+	raw  []ltUnit
+	cp   int
+	lang int32
 }
 
 // listWord reads a control word of the list table or the list overrides.
@@ -79,6 +82,7 @@ func (r *reader) listWord(g *group, name string, v int32, has bool) {
 					r.template(&l.def.Levels[i], &l.raws[i])
 				}
 				r.lists.Definitions[int(l.id)] = &l.def
+				keepLangs(&r.listLang, int(l.id), &l.raws)
 			} else {
 				r.cutItems(atBody, "lists past %d in the list table were not read; whether their items are numbered is taken from their markers", maxDefs)
 			}
@@ -117,6 +121,12 @@ func (r *reader) listWord(g *group, name string, v int32, has bool) {
 	case "levellegal":
 		if lv := r.curLevel; lv != nil {
 			lv.Legal = on
+		}
+	case "lang", "langnp":
+		// The language of the number, among the level's character
+		// properties: the label is written in it (listLanguage).
+		if raw := r.curRaw; raw != nil && statesLanguage(v) {
+			raw.lang = v
 		}
 	case "f":
 		// The font of the label decides what a bullet is.
@@ -162,6 +172,7 @@ func (r *reader) listWord(g *group, name string, v int32, has bool) {
 					}
 				}
 				r.lists.Instances[int(o.ls)] = &o.inst
+				keepLangs(&r.lsLang, int(o.ls), &o.raws)
 			} else {
 				r.cutItems(atBody, "list overrides (\\ls) past %d were not read; whether their items are numbered is taken from their markers", maxDefs)
 			}
@@ -325,6 +336,104 @@ func (r *reader) listLabel(p para) (marker string, ok bool) {
 	if p.ls <= 0 || p.ilvl < 0 || p.ilvl >= numbering.MaxLevels {
 		return "", false
 	}
+	r.lists.Language = r.listLanguage(p)
 	marker, _, ok = r.num.Next(r.lists, int(p.ls), int(p.ilvl))
 	return marker, ok
+}
+
+// keepLangs keeps, in m under id, the languages the levels of a list or
+// of a list override state for their numbers, and nothing for one that
+// states none: a definition read again replaces the one before it whole.
+func keepLangs(m *map[int]*[numbering.MaxLevels]int32, id int, raws *[numbering.MaxLevels]levelRaw) {
+	stated := false
+	for i := range raws {
+		stated = stated || raws[i].lang != 0
+	}
+	if !stated {
+		delete(*m, id)
+		return
+	}
+	if *m == nil {
+		*m = map[int]*[numbering.MaxLevels]int32{}
+	}
+	langs := new([numbering.MaxLevels]int32)
+	for i := range raws {
+		langs[i] = raws[i].lang
+	}
+	(*m)[id] = langs
+}
+
+// statesLanguage reports whether the value of \lang or \langnp names a
+// language. 1024 does not: it marks text that is not proofed (Word
+// writes \lang1024 with \noproof, and the text's language in \langnp
+// where it differs from what the text had), so it leaves the language as
+// it was; nor does 0 or a negative value.
+func statesLanguage(v int32) bool { return v > 0 && v != 1024 }
+
+// setLang reads \lang or \langnp, which the specification gives as one
+// property written twice (\langnp for the readers that know \noproof):
+// the last one that states a language counts.
+func (c *chr) setLang(v int32) {
+	if statesLanguage(v) {
+		c.lang = v
+	}
+}
+
+// listLanguage is the language the label of a paragraph with properties
+// p is written in (numbering.Lists.Language), which the formats made of
+// a language's words write differently (\levelnfc 5, 6 and 7: ordinal,
+// cardinal text, ordinal text): the language the file states for the
+// number's text, as the first of
+//
+//   - the level's own, \lang among the character properties of its
+//     \listlevel (of the list override's level, where it gives one), which
+//     format the number;
+//   - the paragraph's, the \lang in effect where the paragraph ends (its
+//     mark, whose character properties a number takes where the level
+//     states none), be it the text's own or that of its style (\s, \cs),
+//     which applies until the text states another;
+//   - the document's, \deflang, which is what \plain sets.
+//
+// What RTF forces to differ from a format that states a tag, as .docx
+// does: a language is a Windows language identifier here, so it is given
+// as the tag the table of metadata has for it (languages), and a French
+// identifier the table does not have as "fr" (langTag); nothing is
+// guessed from the text. With no language stated anywhere the label is
+// English, as it was.
+func (r *reader) listLanguage(p para) string {
+	lang := p.lang
+	if inst := r.lists.Instances[int(p.ls)]; inst != nil && p.ilvl >= 0 && p.ilvl < numbering.MaxLevels {
+		var langs *[numbering.MaxLevels]int32
+		if lv := inst.Override[p.ilvl].Level; lv != nil && lv.Set {
+			langs = r.lsLang[int(p.ls)]
+		} else {
+			langs = r.listLang[inst.Definition]
+		}
+		if langs != nil && langs[p.ilvl] != 0 {
+			lang = langs[p.ilvl]
+		}
+	}
+	if lang == 0 {
+		lang = r.lang
+	}
+	return langTag(lang)
+}
+
+// langFrench is the primary language of French: the low ten bits of a
+// Windows language identifier (Windows' PRIMARYLANGID), the same for
+// every French one ([MS-LCID] lists them: 0x040C fr-FR, 0x080C fr-BE,
+// 0x0C0C fr-CA, 0x100C fr-CH, 0x140C fr-LU and the others).
+const langFrench = 0x0C
+
+// langTag gives a Windows language identifier as a language tag: the one
+// the table has for it, and "fr" for a French identifier it does not
+// have (fr-BE, fr-LU and the others); "" for any other, and for none.
+func langTag(lang int32) string {
+	if tag, ok := languages[lang]; ok {
+		return tag
+	}
+	if lang > 0 && lang&0x3FF == langFrench {
+		return "fr"
+	}
+	return ""
 }

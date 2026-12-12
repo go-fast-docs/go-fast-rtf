@@ -47,6 +47,10 @@ type chr struct {
 	bold, italic, ul bool
 	strike, sup, sub bool
 	revDel, dttmDel  int32
+	// lang is the language the text is tagged with (\lang, \langnp), a
+	// Windows language identifier; 0 where none is stated, which is the
+	// document's (\deflang), as \plain sets it. See listLanguage.
+	lang int32
 }
 
 // para holds the paragraph properties.
@@ -57,6 +61,19 @@ type para struct {
 	ilvl    int32
 	itap    int32
 	intbl   bool
+	// lang is the language of the character properties where the
+	// paragraph ends (chr.lang of its mark), which a list label is
+	// written in (listLanguage). It is filled where a paragraph is ended
+	// (group.para), not by a control word.
+	lang int32
+}
+
+// para gives the paragraph properties of group g for a paragraph that
+// ends here, with the language of its character properties.
+func (g *group) para() para {
+	p := g.p
+	p.lang = g.c.lang
+	return p
 }
 
 // dest says what kind of destination a group is, where that matters to
@@ -195,6 +212,8 @@ type style struct {
 	// its \super, \sub or \nosupersub (vertUnset where it sets none).
 	has, on uint8
 	vert    int8
+	// lang is the language the style states (\lang, \langnp); 0 for none.
+	lang int32
 }
 
 type reader struct {
@@ -242,8 +261,13 @@ type reader struct {
 	// their \ls; num counts the labels.
 	lists *numbering.Lists
 	num   numbering.Counter
-	revs  []string
-	lang  int32
+	// listLang and lsLang hold the language each level of a list (by
+	// \listid) and of a list override's own levels (by \ls) states for
+	// its number (\lang among the level's character properties); only
+	// lists that state one are in them. See listLanguage.
+	listLang, lsLang map[int]*[numbering.MaxLevels]int32
+	revs             []string
+	lang             int32
 
 	form        *formField
 	curList     *listDef

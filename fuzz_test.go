@@ -45,6 +45,16 @@ func FuzzExtract(f *testing.F) {
 			`\pard\s1 T\par\pard\s2  a\par\pard\s2 b\par\pard\s4\par\pard\ls1 x{\f1 a\'b7}\par\pard\ls1\ilvl1 y\par}`,
 		wrap(`\facingp\sectd\titlepg{\headerl\trowd\cellx9\pard\intbl a\cell\row}{\headerf{\shp{\*\shpinst{\sp{\sn gtextUNICODE}{\sv W}}{\sp{\sn pibFlags}{\sv 10}}` +
 			`{\sp{\sn pihlShape}{\sv {\*\hl{\hlsrc http://x/}{\hlloc #y}}}}}}\sectd}{\footer f\par}\pard b{\pict{\*\picprop{\sp{\sn gtextUNICODE}{\sv V}}}\wmetafile8 01}\par`),
+		// List labels in the language the file states (\levelnfc 5, 6
+		// and 7; \deflang, a style's, the text's and a level's \lang, a
+		// list override's own level), and pictures with a description,
+		// their own and their shape's, which ImagesNone keeps as notes.
+		`{\rtf1\deflang1036{\stylesheet{\s1\lang3084 a;}{\s2\sbasedon1\lang1024 b;}{\*\cs3\langnp2060 c;}}` +
+			`{\*\listtable{\list{\listlevel\levelnfc5{\leveltext\'01\'00;}\lang1033}{\listlevel\levelnfc6{\leveltext\'01\'01;}\lang1024\noproof}{\listlevel\levelnfc7{\leveltext\'01\'02;}\langnp1036}\listid7}}` +
+			`{\*\listoverridetable{\listoverride\listid7\ls1}{\listoverride\listid7\listoverridecount1{\lfolevel\listoverrideformat{\listlevel\levelnfc7{\leveltext\'01\'00;}\lang1036}}\ls2}}` +
+			`\pard\ls1 a\par\pard\plain\s2\ls1\ilvl1 b\par\pard\ls1\ilvl2\lang1031 c\par\pard\ls2\cs3 d\par\trowd\cellx9\pard\intbl\ls2\lang1033 e\cell\row` +
+			`\pard p{\pict{\*\picprop{\sp{\sn wzDescription}{\sv own}}}\pngblip 89504e47}{\pict\pngblip 89}` +
+			`{\shp{\*\shpinst{\sp{\sn pib}{\sv {\pict\pngblip 89}}}{\sp{\sn wzDescription}{\sv shape}}{\sp{\sn fHidden}{\sv 1}}{\shptxt t\par}}}\ls1 f}`,
 	} {
 		f.Add([]byte(s), uint16(0))
 	}

@@ -258,7 +258,7 @@ func (r *reader) word(t *token.Token) {
 	case "sect", "page", "column":
 		if g.flow != nil && g.buf == nil && g.dest == dBody {
 			if g.flow.t.Len() > 0 {
-				g.flow.endPara(g.p)
+				g.flow.endPara(g.para())
 			}
 		}
 	case "s":
@@ -266,6 +266,8 @@ func (r *reader) word(t *token.Token) {
 		r.applyStyle(&g.c, v, false)
 	case "cs":
 		r.applyStyle(&g.c, v, true)
+	case "lang", "langnp":
+		g.c.setLang(v)
 	case "outlinelevel":
 		g.p.outline = v
 	case "ls":
@@ -309,7 +311,7 @@ func (r *reader) word(t *token.Token) {
 			if name == "nestcell" {
 				level = max(int(min(g.p.itap, 64)), 2)
 			}
-			g.flow.endCell(g.p, level)
+			g.flow.endCell(g.para(), level)
 		}
 	case "row", "nestrow":
 		if g.flow != nil {
@@ -572,6 +574,9 @@ func (r *reader) word(t *token.Token) {
 
 // apply gives c what style st sets.
 func (c *chr) apply(st *style) {
+	if st.lang != 0 {
+		c.lang = st.lang
+	}
 	if st.has == 0 && st.vert == vertUnset {
 		return
 	}
@@ -729,7 +734,7 @@ func (r *reader) par(g *group) {
 	case g.buf != nil:
 		g.buf.addRune('\n')
 	case g.flow != nil && g.dest == dBody:
-		g.flow.endPara(g.p)
+		g.flow.endPara(g.para())
 	}
 }
 
@@ -791,6 +796,10 @@ func (r *reader) styleWord(g *group, name string, v int32, has bool) bool {
 		st.outline = v
 	case "sbasedon":
 		st.basedOn = v
+	case "lang", "langnp":
+		if statesLanguage(v) {
+			st.lang = v
+		}
 	case "v":
 		st.set(propHidden, on)
 	case "b":
@@ -874,12 +883,19 @@ func (r *reader) applyStyle(c *chr, num int32, char bool) {
 		}
 		if char {
 			c.apply(st)
-		} else if st.has&propHidden != 0 {
+			continue
+		}
+		if st.has&propHidden != 0 {
 			// A paragraph style's formatting describes the whole
 			// paragraph and is not given as spans, as go-fast-ooxml and
 			// go-fast-msbin give a Word style's; only what it declares
 			// of the display, hidden text, applies to the run.
 			c.hidden = st.on&propHidden != 0
+		}
+		if st.lang != 0 {
+			// The language it states is the text's until a \lang of the
+			// text's own: a list label is written in it (listLanguage).
+			c.lang = st.lang
 		}
 	}
 }
