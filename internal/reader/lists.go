@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/langid"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 )
@@ -396,10 +397,10 @@ func (c *chr) setLang(v int32) {
 //
 // What RTF forces to differ from a format that states a tag, as .docx
 // does: a language is a Windows language identifier here, so it is given
-// as the tag the table of metadata has for it (languages), and a French
-// identifier the table does not have as "fr" (langTag); nothing is
-// guessed from the text. With no language stated anywhere the label is
-// English, as it was.
+// as the tag go-fast-core's langid has for it (the table of [MS-LCID]),
+// as Metadata.Language is; an identifier langid names no tag gives none.
+// Nothing is guessed from the text. With no language stated anywhere the
+// label is English, as it was.
 func (r *reader) listLanguage(p para) string {
 	lang := p.lang
 	if inst := r.lists.Instances[int(p.ls)]; inst != nil && p.ilvl >= 0 && p.ilvl < numbering.MaxLevels {
@@ -416,24 +417,6 @@ func (r *reader) listLanguage(p para) string {
 	if lang == 0 {
 		lang = r.lang
 	}
-	return langTag(lang)
-}
-
-// langFrench is the primary language of French: the low ten bits of a
-// Windows language identifier (Windows' PRIMARYLANGID), the same for
-// every French one ([MS-LCID] lists them: 0x040C fr-FR, 0x080C fr-BE,
-// 0x0C0C fr-CA, 0x100C fr-CH, 0x140C fr-LU and the others).
-const langFrench = 0x0C
-
-// langTag gives a Windows language identifier as a language tag: the one
-// the table has for it, and "fr" for a French identifier it does not
-// have (fr-BE, fr-LU and the others); "" for any other, and for none.
-func langTag(lang int32) string {
-	if tag, ok := languages[lang]; ok {
-		return tag
-	}
-	if lang > 0 && lang&0x3FF == langFrench {
-		return "fr"
-	}
-	return ""
+	tag, _ := langid.Tag(uint32(lang))
+	return tag
 }

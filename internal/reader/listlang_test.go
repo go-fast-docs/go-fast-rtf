@@ -8,9 +8,9 @@ import (
 
 // TestListLanguageTag checks the language given to core's numbering for
 // a label (numbering.Lists.Language): the tag of the language the level
-// states, else the paragraph's, else the document's; "fr" for a French
-// identifier the table does not have, and none for one that is not known
-// or not stated.
+// states, else the paragraph's, else the document's, as go-fast-core's
+// langid names it; none for an identifier langid names no tag, and for
+// one that is not stated.
 func TestListLanguageTag(t *testing.T) {
 	r := &reader{lists: numbering.New()}
 	r.lists.Definitions[10] = &numbering.Definition{}
@@ -28,9 +28,11 @@ func TestListLanguageTag(t *testing.T) {
 		{1031, para{ls: 1}, "de-DE"},
 		{1036, para{ls: 1}, "fr-FR"},
 		{3084, para{ls: 1}, "fr-CA"},
-		{2060, para{ls: 1}, "fr"}, // fr-BE, which the table does not have
-		{0x7C04, para{ls: 1}, ""}, // not in the table, not French
-		{1024, para{ls: 1}, ""},   // not proofed: no language
+		{2060, para{ls: 1}, "fr-BE"},
+		{0x7C04, para{ls: 1}, "zh-Hant"},
+		{0x400C, para{ls: 1}, "fr"}, // French, of no region langid names
+		{0x3C14, para{ls: 1}, ""},   // langid names no tag: no language
+		{1024, para{ls: 1}, ""},     // not proofed: no language
 		{1031, para{ls: 1, lang: 4108}, "fr-CH"},
 		{1036, para{ls: 1, lang: 1033}, "en-US"},
 		{1036, para{ls: 1, ilvl: 1, lang: 1033}, "de-DE"}, // the level's
