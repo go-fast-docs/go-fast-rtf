@@ -13,8 +13,9 @@ import (
 // displayOf returns what the file declares about the display of text with
 // character properties c: DisplayHidden for hidden text (\v), set on the
 // run or by a style. A picture standing in that text carries it too, on
-// every block it gives (openPict, pict.mark): this function reads it for
-// both. The other declaration in RTF, a shape's fHidden, is
+// every block it gives (openPict, pict.mark), and so does what a shape
+// anchored there itself gives (openShape): this function reads it for
+// all three. The other declaration in RTF, a shape's fHidden, is
 // applied to the shape's blocks when it ends (openShape). \webhidden hides text
 // only in Web Layout and on web pages, a condition, so it is not reported.
 func displayOf(c *chr) gofastcore.Display {
