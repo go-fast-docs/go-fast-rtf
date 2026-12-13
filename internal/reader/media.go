@@ -185,8 +185,9 @@ const (
 // would stand: its alternative text as a note of type attribute, at the
 // picture's location (core's ImagesNone), with nothing else of the image
 // on it. It carries the display reason the image block carries with
-// images on: hidden where its shape declares it, which openShape gives
-// to every block of the shape. The text may be empty when the
+// images on: that of text where the picture stands (pict.mark), and
+// hidden where its shape declares it, which openShape gives to every
+// block of the shape. The text may be empty when the
 // picture is its shape's, whose own description it takes where the shape
 // ends (openShape); a note left with no text is not given.
 func altNote(text string, loc gofastcore.Location) gofastcore.Block {
@@ -316,6 +317,20 @@ type pict struct {
 	// \picprop); href is its hyperlink (pihlShape).
 	linked bool
 	href   string
+	// display is what the file declares of the display of text where the
+	// picture stands (displayOf: hidden for \v, of the run or of its
+	// style), which every block the picture gives carries (mark).
+	display gofastcore.Display
+}
+
+// mark gives block b, which the picture gives (its image block, with
+// ImagesNone the note of its alternative text, the WordArt text it draws,
+// the break of a horizontal line), the display reason of text where the
+// picture stands, on the whole block.
+func (p *pict) mark(b *gofastcore.Block) {
+	if p.display != 0 {
+		b.SetDisplayWhole(p.display)
+	}
 }
 
 // sniffBytes is how much of a picture is kept, when its data is not
@@ -323,7 +338,10 @@ type pict struct {
 const sniffBytes = 64 << 10
 
 func (r *reader) openPict(g *group) {
-	p := &pict{depth: len(r.stack), keep: sniffBytes, at: g.at}
+	// A picture stands in the text as a character does: what the file
+	// declares of the display of text here (displayOf, of the character
+	// properties in effect where \pict stands) is declared of it.
+	p := &pict{depth: len(r.stack), keep: sniffBytes, at: g.at, display: displayOf(&g.c)}
 	if r.opts.Images == gofastcore.ImagesData {
 		p.keep = max(r.cfg.Decode.Left(), 0)
 	}
@@ -507,6 +525,7 @@ func (r *reader) endPict(p *pict) {
 	}
 	if p.hrule {
 		b := gofastcore.Block{Kind: gofastcore.KindThematicBreak, Loc: r.groupLoc(p.at)}
+		p.mark(&b)
 		if r.shape != nil && !r.inShapeBox() {
 			r.holdBlock(&b)
 			r.shape.images = append(r.shape.images, b)
@@ -521,6 +540,7 @@ func (r *reader) endPict(p *pict) {
 	// picture's alternative text, or stands alone where there is none.
 	defer func() {
 		for _, b := range r.wordArtBlocks(p.wordArt, p.wordArtBuf, r.groupLoc(p.at)) {
+			p.mark(&b)
 			if r.shape != nil && !r.inShapeBox() {
 				r.shape.images = append(r.shape.images, b)
 			} else {
@@ -534,6 +554,7 @@ func (r *reader) endPict(p *pict) {
 		// picture's own or, for a shape's picture, the shape's, which is
 		// known where the shape ends. No text, no note.
 		b := altNote(cleanText(p.alt), r.groupLoc(p.at))
+		p.mark(&b)
 		if b.Text != "" {
 			r.cutBuf(atBody, altCut, p.altBuf)
 		}
@@ -579,6 +600,7 @@ func (r *reader) endPict(p *pict) {
 		}
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: cleanText(p.alt), Image: img, Loc: r.groupLoc(p.at)}
+	p.mark(&b)
 	if r.obj != nil {
 		// The picture an object shows (its \result): it names the
 		// object's document once that is known (linkObjectPictures).
