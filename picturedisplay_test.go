@@ -21,34 +21,7 @@ func TestPictureDisplayAsText(t *testing.T) {
 	doc := func(body string) string {
 		return `{\rtf1\ansi\deff0{\fonttbl{\f0 Times;}}` + styles + body + `}`
 	}
-	// textDisplay reads the document with the word MARK at the place and
-	// gives the reason on it: a span's over it, or the whole block's.
-	textDisplay := func(name, body string) gofastcore.Display {
-		for _, b := range blocks(extract(t, doc(strings.Replace(body, "@", "MARK", 1)), nil)) {
-			b := b
-			texts := []string{b.Text}
-			if b.Table != nil {
-				texts = b.Table.Rows[0]
-			}
-			for _, text := range texts {
-				i := strings.Index(text, "MARK")
-				if i < 0 {
-					continue
-				}
-				if b.Table != nil && len(b.Table.Display) > 0 {
-					return b.Table.Display[0].Display
-				}
-				for _, sp := range b.Spans {
-					if sp.Display != 0 && sp.Start <= i && sp.End >= i+4 {
-						return sp.Display
-					}
-				}
-				return b.DisplayWhole()
-			}
-		}
-		t.Fatalf("%s: no MARK", name)
-		return 0
-	}
+	textDisplay := func(name, body string) gofastcore.Display { return placeDisplay(t, doc, name, body) }
 	for _, c := range []struct {
 		name, body string
 		want       gofastcore.Display

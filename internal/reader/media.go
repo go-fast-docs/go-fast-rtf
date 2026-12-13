@@ -32,6 +32,12 @@ type shape struct {
 	// the shape or of its picture); href is its hyperlink (pihlShape).
 	linked bool
 	href   string
+	// display is what the file declares of the display of text where the
+	// shape stands, its anchor (displayOf, as for a picture: pict.display):
+	// hidden for \v, of the run or of its style. What the shape itself
+	// gives carries it (openShape); the text of its text box goes by its
+	// own character properties.
+	display gofastcore.Display
 }
 
 // boxed is a block of a shape's text box and the flow it goes to.
@@ -69,7 +75,18 @@ func (h *hlink) href() string {
 }
 
 func (r *reader) openShape(g *group) {
-	s := &shape{prev: r.shape}
+	// A shape stands in the text where it is anchored, as a character
+	// does: what the file declares of the display of text there (displayOf,
+	// of the character properties in effect where \shp or \shpgrp stands)
+	// is declared of what the shape itself gives, with a picture or
+	// without one: its pictures (or, with ImagesNone, the notes of their
+	// alternative text), its WordArt text and the break of a horizontal
+	// line. A shape of a group has the group's properties in effect, so a
+	// group anchored in hidden text hides its members. The text of a text
+	// box (\shptxt) is text of its own, with its own character properties:
+	// they are the anchor's until the box changes them (\plain, \v0), so
+	// it is hidden with the shape unless it says otherwise.
+	s := &shape{prev: r.shape, display: displayOf(&g.c)}
 	r.shape = s
 	at := g.at
 	g.onClose = func() {
@@ -83,6 +100,11 @@ func (r *reader) openShape(g *group) {
 		// The shape's picture comes before the text of its text box
 		// (core's rule for authors 10), as the shape's content reads.
 		out := make([]boxed, 0, len(s.images)+len(s.boxed))
+		own := func(b *gofastcore.Block) {
+			if s.display != 0 {
+				b.SetDisplayWhole(s.display)
+			}
+		}
 		altUsed := false
 		if s.linked {
 			r.external++
@@ -106,12 +128,14 @@ func (r *reader) openShape(g *group) {
 				img.Href = s.href
 				b.Image = &img
 			}
+			own(&b)
 			r.holdBlock(&b)
 			out = append(out, boxed{parent: top.flow, b: b})
 		}
 		if !s.textBox {
 			// WordArt: the shape's text, where a text box's would be.
 			for _, b := range r.wordArtBlocks(s.wordArt, s.wordArtBuf, r.groupLoc(at)) {
+				own(&b)
 				r.holdBlock(&b)
 				out = append(out, boxed{parent: top.flow, b: b})
 			}
