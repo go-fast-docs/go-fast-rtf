@@ -1,0 +1,2 @@
+- **Pins go-fast-core v0.8.1 (from v0.8.0): nothing this library writes changes.** v0.8.1 changes documentation (the rules for an `attribute` note and for `part.image_only`), makes `xmlscan` faster, which this library does not use, and adds the package `langid`, which the next entry takes up.
+  - Over the shared corpus's RTF files (70 development, 24 held out, 0 missing), the command against the main branch, by hash, in JSON and in Markdown: no output changed, no message, no exit status (188 outputs, none empty, every file read).
