@@ -43,7 +43,6 @@ func TestListLabelLanguage(t *testing.T) {
 		{"deflang English", `{\rtf1\ansi\deflang1033` + langLists("", "") + items + `}`, english},
 		{"no language", `{\rtf1\ansi` + langLists("", "") + items + `}`, english},
 		{"deflang Canadian French", `{\rtf1\ansi\deflang3084` + langLists("", "") + items + `}`, french},
-		// A French identifier the table of metadata does not have.
 		{"deflang Belgian French", `{\rtf1\ansi\deflang2060` + langLists("", "") + items + `}`, french},
 		{"deflang not proofed", `{\rtf1\ansi\deflang1024` + langLists("", "") + items + `}`, english},
 		// The paragraph's: the \lang in effect at its end.
@@ -116,5 +115,27 @@ func TestListLabelLanguageElsewhere(t *testing.T) {
 	bs := blocks(doc)
 	if len(bs) != 3 || bs[0].Marker != "First" || bs[1].Table == nil || bs[1].Table.Rows[0][0] != "Deuxième b" || bs[2].Marker != "Troisième" {
 		t.Errorf("%s", dump(doc))
+	}
+}
+
+// TestMetadataLanguage checks Metadata.Language: the tag go-fast-core's
+// langid has for the identifier \deflang states, and none for 1024, for
+// an identifier langid names no tag, and where \deflang is not stated.
+func TestMetadataLanguage(t *testing.T) {
+	for _, c := range []struct{ deflang, want string }{
+		{`\deflang1033`, "en-US"},
+		{`\deflang1036`, "fr-FR"},
+		{`\deflang2060`, "fr-BE"},
+		{`\deflang5132`, "fr-LU"},
+		{`\deflang1034`, "es-ES"},
+		{`\deflang1024`, ""},
+		{`\deflang15380`, ""}, // 0x3C14
+		{`\deflang0`, ""},
+		{``, ""},
+	} {
+		doc := extract(t, `{\rtf1\ansi`+c.deflang+` a\par}`, nil)
+		if got := doc.Metadata.Language; got != c.want {
+			t.Errorf("%s: Metadata.Language %q, want %q", c.deflang, got, c.want)
+		}
 	}
 }
