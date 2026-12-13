@@ -1127,6 +1127,10 @@ func (r *reader) finish() {
 		switch b := &part.Blocks[i]; {
 		case b.Kind == gofastcore.KindImage:
 			hasImage = true
+		case isAltNote(b):
+			// With ImagesNone, a picture's alternative text: the
+			// picture's, not text of the part (core's part.image_only),
+			// as with images on, where it is on the image block.
 		case b.Text != "" || b.Table != nil:
 			hasText = true
 		}

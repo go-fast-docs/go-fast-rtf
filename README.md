@@ -180,7 +180,11 @@ In the stored part:
 ## Warnings
 
 Besides the shared codes (`limit.exceeded`, `part.no_text`,
-`part.image_only`, `child.*`):
+`part.image_only`, `child.*`). `part.image_only` is for a body of
+pictures alone, whether they have alternative text or not and whatever
+`Options.Images` is: with `ImagesNone` the notes of their alternative
+text, the library's only notes of type `attribute`, do not make the body
+one with text:
 
 | Code | Severity | What happened |
 |---|---|---|
