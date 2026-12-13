@@ -274,6 +274,10 @@ func (f *flow) endParaAt(p para, level int) {
 	// empty paragraph counts and gives no block (below).
 	if p.ls > 0 {
 		if label, ok := f.r.listLabel(p); ok && !hasMarker && label != "" && text != "" {
+			// A control character the level's \leveltext gives is left
+			// out of the label, as cleanMarker leaves it out of a
+			// \listtext, and counted as one left out of the text is.
+			f.r.removed += controls(label)
 			marker, hasMarker = cleanMarker(label), true
 		}
 	}
@@ -628,6 +632,17 @@ func cleanText(s string) string {
 		b.WriteRune(c)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// controls counts the control characters of s that cleanText leaves out.
+func controls(s string) int {
+	n := 0
+	for _, c := range s {
+		if c < 0x20 && c != '\t' && c != '\n' || c >= 0x7F && c < 0xA0 {
+			n++
+		}
+	}
+	return n
 }
 
 // cleanMarker makes a list marker of the text of \listtext: what is left
