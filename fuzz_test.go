@@ -55,6 +55,11 @@ func FuzzExtract(f *testing.F) {
 			`\pard\ls1 a\par\pard\plain\s2\ls1\ilvl1 b\par\pard\ls1\ilvl2\lang1031 c\par\pard\ls2\cs3 d\par\trowd\cellx9\pard\intbl\ls2\lang1033 e\cell\row` +
 			`\pard p{\pict{\*\picprop{\sp{\sn wzDescription}{\sv own}}}\pngblip 89504e47}{\pict\pngblip 89}` +
 			`{\shp{\*\shpinst{\sp{\sn pib}{\sv {\pict\pngblip 89}}}{\sp{\sn wzDescription}{\sv shape}}{\sp{\sn fHidden}{\sv 1}}{\shptxt t\par}}}\ls1 f}`,
+		// Pictures where the text is declared hidden, and a control
+		// character in a level's \leveltext.
+		`{\rtf1{\stylesheet{\s1\v a;}}{\*\listtable{\list{\listlevel\levelnfc0{\leveltext\'03\'00\'0b.;}}\listid7}}{\*\listoverridetable{\listoverride\listid7\ls1}}` +
+			`\pard\ls1 a{\v{\pict{\*\picprop{\sp{\sn wzDescription}{\sv d}}{\sp{\sn gtextUNICODE}{\sv w}}}\pngblip 89}}\par` +
+			`\pard\plain\s1{\pict{\*\picprop{\sp{\sn fHorizRule}{\sv 1}}}\pngblip 89}{\shp{\*\shpinst{\sp{\sn pib}{\sv {\pict\pngblip 89}}}}}\v0{\pict\pngblip 89}\par}`,
 	} {
 		f.Add([]byte(s), uint16(0))
 	}
