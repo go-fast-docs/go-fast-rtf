@@ -1387,12 +1387,15 @@ func (r *reader) hold(cost int) bool {
 }
 
 // holdBlock is hold for a block.
-func (r *reader) holdBlock(b *gofastcore.Block) bool {
+func (r *reader) holdBlock(b *gofastcore.Block) bool { return r.hold(heldCost(b)) }
+
+// heldCost is the cost holdBlock counts for a block.
+func heldCost(b *gofastcore.Block) int {
 	cost := gofastcore.BlockCost + len(b.Text) + len(b.Marker)
 	if b.Image != nil {
 		cost += len(b.Image.Href)
 	}
-	return r.hold(cost)
+	return cost
 }
 
 // add appends a finished block to the body part, taking its cost from the

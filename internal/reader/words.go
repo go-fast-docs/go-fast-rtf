@@ -1007,7 +1007,7 @@ func (r *reader) endNote(f *flow, parent *flow) {
 	for _, b := range out {
 		if parent != nil {
 			r.holdBlock(&b)
-			parent.after = append(parent.after, b)
+			parent.after = append(parent.after, later{b: b})
 		} else {
 			r.add(b)
 		}

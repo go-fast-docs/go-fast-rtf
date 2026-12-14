@@ -26,13 +26,16 @@ type shape struct {
 	// ends. own holds what the shape itself gives (its pictures, its
 	// WordArt text), once it has ended. members are the shapes of a group
 	// that ended in it, each with the number of blocks of boxed that came
-	// before it: a group keeps its members, not copies of their blocks,
-	// and the outermost shape gives them all once (flatten), so that
-	// shapes nested in groups cost no more than their blocks, however
-	// deep.
+	// before it, and the shapes that ended in its text box, each where the
+	// paragraph it stands in ended: a shape keeps its members, not copies
+	// of their blocks, and the outermost shape gives them all once
+	// (flatten), so that shapes nested in groups or in text boxes cost no
+	// more than their blocks, however deep. cost is what holding the
+	// blocks the shape gives costs, its members' with its own (heldCost).
 	boxed   []boxed
 	own     []boxed
 	members []member
+	cost    int
 	// wordArt is the text of a WordArt shape (gtextUNICODE), which draws
 	// its letters as a picture; textBox says the shape has a text box.
 	wordArt    string
@@ -56,11 +59,23 @@ type boxed struct {
 	b      gofastcore.Block
 }
 
-// member is a shape of a group that has ended: s, which stands before
-// block at of the group's boxed.
+// member is a shape that has ended in another, of a group or in its text
+// box: s, which stands before block at of the other's boxed. boxed says
+// it ended in the text box, whose blocks, s's among them, go to the flow
+// parent (the text box's flow.parent).
 type member struct {
-	at int
-	s  *shape
+	at     int
+	s      *shape
+	boxed  bool
+	parent *flow
+}
+
+// later is what waits in a flow for the paragraph being read, or its
+// table, to end: a block, or a shape that ended in the flow (s), whose
+// blocks stand where the shape does (flow.emitLater).
+type later struct {
+	b gofastcore.Block
+	s *shape
 }
 
 type spState struct {
@@ -146,6 +161,7 @@ func (r *reader) openShape(g *group) {
 			}
 			own(&b)
 			r.holdBlock(&b)
+			s.cost += heldCost(&b)
 			s.own = append(s.own, boxed{parent: top.flow, b: b})
 		}
 		s.images = nil
@@ -154,6 +170,7 @@ func (r *reader) openShape(g *group) {
 			for _, b := range r.wordArtBlocks(s.wordArt, s.wordArtBuf, r.groupLoc(at)) {
 				own(&b)
 				r.holdBlock(&b)
+				s.cost += heldCost(&b)
 				s.own = append(s.own, boxed{parent: top.flow, b: b})
 			}
 		}
@@ -161,17 +178,21 @@ func (r *reader) openShape(g *group) {
 		switch {
 		case s.prev != nil && box != nil && box.kind == flowBox && box.shape == s.prev:
 			// A shape in another shape's text box: its blocks are
-			// that text's, after the paragraph the shape stands in.
-			s.flatten(func(b *boxed) { box.after = append(box.after, b.b) })
+			// that text's, after the paragraph the shape stands in. The
+			// shape waits there, not copies of its blocks: the other
+			// shape keeps it where that paragraph ends (emitLater), and
+			// the outermost shape gives its blocks.
+			box.after = append(box.after, later{s: s})
 		case s.prev != nil:
 			// A shape in a group: the group may be hidden too, which is
 			// known where the group ends. The group keeps the shape, and
 			// the outermost shape gives its blocks.
+			s.prev.cost += s.cost
 			s.prev.members = append(s.prev.members, member{at: len(s.prev.boxed), s: s})
 		default:
 			s.flatten(func(b *boxed) {
 				if b.parent != nil {
-					b.parent.after = append(b.parent.after, b.b)
+					b.parent.after = append(b.parent.after, later{b: b.b})
 				} else {
 					r.add(b.b)
 				}
@@ -184,25 +205,35 @@ func (r *reader) openShape(g *group) {
 }
 
 // flatten gives the blocks of shape s, which has ended, and of the
-// shapes of the groups in it, to give, in the order they read: for each
-// shape what it gives itself (own), then the blocks of its text box and
-// its members where they stand among them. A block of a shape that
-// declares itself hidden (fHidden), or that is in a group that does, is
-// hidden whole. Each block is given once and each shape visited once: the
-// work is in proportion to the blocks and the shapes, whatever the depth
-// of the groups, and the walk keeps its own stack, so that depth costs no
-// stack of the program's. The lists are let go as they are given.
+// shapes that ended in it, of its group or in its text box, to give, in
+// the order they read: for each shape what it gives itself (own), then
+// the blocks of its text box and its members where they stand among them.
+// A block of a shape that declares itself hidden (fHidden), or that is in
+// a shape that does, is hidden whole. The blocks of a shape that ended in
+// a text box are that text box's, and go to the flow its blocks go to:
+// that of the outermost text box they are in. Each block is given once
+// and each shape visited once: the work is in proportion to the blocks
+// and the shapes, whatever the depth of the groups and of the text boxes,
+// and the walk keeps its own stack, so that depth costs no stack of the
+// program's. The lists are let go as they are given.
 func (s *shape) flatten(give func(*boxed)) {
 	type frame struct {
 		s       *shape
-		hidden  bool // the shape or a group around it declares itself hidden
+		hidden  bool // the shape or one around it declares itself hidden
 		next    int  // the next block of s.boxed
 		member  int  // the next of s.members
 		started bool
+		// boxed says the shape, or one around it, ended in a text box:
+		// its blocks go to parent.
+		boxed  bool
+		parent *flow
 	}
-	one := func(b *boxed, hidden bool) {
-		if hidden {
+	one := func(b *boxed, f *frame) {
+		if f.hidden {
 			displayWhole(&b.b, gofastcore.DisplayHidden)
+		}
+		if f.boxed {
+			b.parent = f.parent
 		}
 		give(b)
 	}
@@ -213,7 +244,7 @@ func (s *shape) flatten(give func(*boxed)) {
 		if !f.started {
 			f.started = true
 			for i := range f.s.own {
-				one(&f.s.own[i], f.hidden)
+				one(&f.s.own[i], f)
 			}
 			f.s.own = nil
 		}
@@ -222,13 +253,17 @@ func (s *shape) flatten(give func(*boxed)) {
 			to = f.s.members[f.member].at
 		}
 		for ; f.next < to; f.next++ {
-			one(&f.s.boxed[f.next], f.hidden)
+			one(&f.s.boxed[f.next], f)
 		}
 		if f.member < len(f.s.members) {
-			m := f.s.members[f.member].s
-			f.s.members[f.member].s = nil
+			m := f.s.members[f.member]
+			f.s.members[f.member] = member{}
 			f.member++
-			stack = append(stack, frame{s: m, hidden: f.hidden || m.hidden})
+			in := frame{s: m.s, hidden: f.hidden || m.s.hidden, boxed: f.boxed, parent: f.parent}
+			if !in.boxed && m.boxed {
+				in.boxed, in.parent = true, m.parent
+			}
+			stack = append(stack, in)
 			continue
 		}
 		f.s.boxed, f.s.members = nil, nil
@@ -304,7 +339,7 @@ func displayWhole(b *gofastcore.Block, d gofastcore.Display) { b.SetDisplayWhole
 func (r *reader) deliver(f *flow, b gofastcore.Block) {
 	if f != nil {
 		r.holdBlock(&b)
-		f.after = append(f.after, b)
+		f.after = append(f.after, later{b: b})
 		return
 	}
 	r.add(b)
