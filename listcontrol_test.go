@@ -29,6 +29,9 @@ func TestListLabelControlCharacters(t *testing.T) {
 		{"none", doc(`\'02\'00.`, two), []string{"1.", "2."}, ""},
 		{"a byte", doc(`\'03\'00\'0b.`, two), []string{"1.", "2."}, "2 control characters with no meaning as text were removed from the text"},
 		{"DEL and U+0085", doc(`\'04\'00\'7f`+"\\u133 ?.", two), []string{"1\u2026.", "2\u2026."}, "2 control characters with no meaning as text were removed from the text"},
+		// At the end of a label it stays too: it is no white space that
+		// ends the label (go-fast-core v0.9.1).
+		{"U+0085 at the end", doc(`\'02\'00`+"\\u133 ?", two), []string{"1\u2026", "2\u2026"}, ""},
 		// A label the file writes is the marker, and the computed one is
 		// not written: nothing is left out of it. An empty item gives no
 		// block and no label.
@@ -56,7 +59,7 @@ func TestListLabelControlCharacters(t *testing.T) {
 			t.Errorf("%s: warning %q, want %q", c.name, got, c.removed)
 		}
 		c1 := ""
-		if c.name == "DEL and U+0085" {
+		if c.name == "DEL and U+0085" || c.name == "U+0085 at the end" {
 			c1 = gofastcore.C1ReadAsWindows1252Message(2, 0, "")
 		}
 		if got, _ := warningOf(d.Parts[0].Warnings, gofastcore.WarnTextC1ReadAsWindows1252); got != c1 {
