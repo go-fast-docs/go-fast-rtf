@@ -449,7 +449,11 @@ func (r *reader) word(t *token.Token) {
 		if n := len(r.fields); n > 0 {
 			fl := r.fields[n-1]
 			fl.inResult = true
-			g.onClose = func() { fl.inResult = false }
+			before := r.puts
+			g.onClose = func() {
+				fl.inResult = false
+				fl.resultText += r.puts - before
+			}
 			if fl.inInstr {
 				g.buf = newBuf(0)
 			} else if r.opts.Spans && fl.href != "" {

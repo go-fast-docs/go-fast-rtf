@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-core/langid"
+	"github.com/go-fast-docs/go-fast-core/symbol"
 )
 
 // displayOf returns what the file declares about the display of text with
@@ -199,6 +201,10 @@ type field struct {
 	pictured bool // its result holds a picture linked to a file (pibFlags)
 	parent   *field
 	form     *formField // the form field its instruction holds (\*\formfield)
+	// resultText counts the characters its result gave (reader.puts): a
+	// SYMBOL field whose result gave none gives its character itself
+	// (symbolField).
+	resultText int
 }
 
 // linkHref is where what is being read links to when it is in the result
@@ -249,6 +255,9 @@ func (r *reader) openField(g *group) {
 		}
 		top := r.top()
 		noted := false
+		if !nested && f.resultText == 0 && fieldcode.Type(code) == "SYMBOL" {
+			r.symbolField(top, code, at)
+		}
 		if code != "" {
 			// Every field is counted by its own instruction, a field
 			// nested in another's instruction too, as go-fast-msbin and
@@ -284,6 +293,127 @@ func (r *reader) openField(g *group) {
 			}
 		}
 	}
+}
+
+// symbolField puts the character of a SYMBOL field whose result holds no
+// text in the text where the field stands: Word writes such a field with
+// an empty result ({\field{\*\fldinst SYMBOL 168 \\f "Wingdings" \\s 12}
+// {\fldrslt\f10\fs24}}), so the character is in the instruction alone.
+// g is the field's group, whose character properties are those of the
+// field's place: the character takes its formatting, its display reasons
+// and its link from them, as a character typed there would, and a
+// paragraph it begins begins at the field's group (at).
+func (r *reader) symbolField(g *group, code string, at int64) {
+	text, cp, missed, ok := r.symbolFieldText(code)
+	if !ok {
+		return
+	}
+	if f := g.flow; f != nil && g.buf == nil && g.dest == dBody && !r.cfg.DropBody && !g.c.deleted && !f.hasFrom {
+		f.from, f.hasFrom = at, true
+	}
+	for range missed {
+		r.miss(cp)
+	}
+	for _, c := range text {
+		r.put(c)
+	}
+}
+
+// symbolFieldText reads the instruction of a SYMBOL field ([ECMA-376]
+// part 1, 17.16.5, SYMBOL): the character's code, in decimal or in hexadecimal
+// after "0x", and its switches. It gives the character the field shows:
+//
+//   - with \f naming a font core's symbol knows (Symbol, Wingdings,
+//     Wingdings 2, Wingdings 3, Webdings), the character the font draws
+//     for the code, a code of 0x20 to 0xFF or of 0xF020 to 0xF0FF by its
+//     low byte (symbol.Code), as text typed in the font is read; a code
+//     the font gives no character for is U+FFFD, counted in
+//     text.unmapped_glyphs;
+//   - else with \u, the Unicode character of that code point;
+//   - else with \j, the character the code is in code page 932
+//     (Shift-JIS), one byte or two;
+//   - else (\a, or no switch), the character the code, a byte, is in the
+//     document's code page.
+//
+// \h (the line's height) and \s (the size) say nothing of the character.
+// ok is false where the instruction gives no character: no code that can
+// be read, or one that is not a byte where a byte is asked for. missed
+// characters of text are U+FFFD, to be counted in code page cp (miss).
+func (r *reader) symbolFieldText(code string) (text string, cp, missed int, ok bool) {
+	words := fieldWords(code)
+	var (
+		font                    string
+		num                     int64 = -1
+		unicode, ansi, shiftJIS bool
+	)
+	for i := 1; i < len(words); i++ {
+		w := words[i]
+		if len(w) == 2 && w[0] == '\\' {
+			switch w[1] | 0x20 {
+			case 'f':
+				if i+1 < len(words) {
+					font = words[i+1]
+					i++
+				}
+			case 's':
+				i++
+			case 'u':
+				unicode = true
+			case 'a':
+				ansi = true
+			case 'j':
+				shiftJIS = true
+			}
+			continue
+		}
+		if num < 0 {
+			base, digits := 10, w
+			if len(w) > 2 && w[0] == '0' && w[1]|0x20 == 'x' {
+				base, digits = 16, w[2:]
+			}
+			n, err := strconv.ParseUint(digits, base, 32)
+			if err != nil {
+				return "", 0, 0, false
+			}
+			num = int64(n)
+		}
+	}
+	if num < 0 {
+		return "", 0, 0, false
+	}
+	if sym := symbol.ByName(font); sym != symbol.None && num <= 0xFFFF {
+		if b, isCode := symbol.Code(rune(num)); isCode {
+			if c, mapped := sym.Rune(b); mapped {
+				return string(c), 0, 0, true
+			}
+			return string(rune(unmapped)), charset.Symbol, 1, true
+		}
+	}
+	switch {
+	case unicode:
+		switch {
+		case num >= 0xD800 && num < 0xE000:
+			return string(rune(unmapped)), -1, 1, true // half of a pair alone, as \uN gives it
+		case num > 0x10FFFF:
+			return string(rune(unmapped)), 0, 0, true
+		}
+		return string(rune(num)), 0, 0, true
+	case shiftJIS && !ansi:
+		cp = 932
+	default:
+		cp = r.ansicpg
+	}
+	var raw []byte
+	switch {
+	case num <= 0xFF:
+		raw = []byte{byte(num)}
+	case cp == 932 && num <= 0xFFFF:
+		raw = []byte{byte(num >> 8), byte(num)}
+	default:
+		return "", 0, 0, false
+	}
+	text, missed = charset.DecodeCodePage(cp, raw)
+	return text, cp, missed, true
 }
 
 // fieldNote makes the note of a field instruction or an index or

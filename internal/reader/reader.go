@@ -298,6 +298,9 @@ type reader struct {
 	// unmapped held maxCodePages of them.
 	unmappedMore int
 	removed      int
+	// puts counts the characters, and the runs of them, put where text is
+	// kept: a field's result that gave none holds no text (symbolField).
+	puts int
 
 	fields           []*field
 	shape            *shape
@@ -926,12 +929,14 @@ func (r *reader) putRun() {
 	r.pend = s[:0]
 	g := r.top()
 	if g.buf != nil {
+		r.puts++
 		g.buf.addRun(s)
 		return
 	}
 	if g.flow == nil || g.dest != dBody || r.cfg.DropBody {
 		return
 	}
+	r.puts++
 	g.flow.addRun(s, g)
 }
 
@@ -1037,12 +1042,14 @@ func (r *reader) put1(c rune) {
 	}
 	g := r.top()
 	if g.buf != nil {
+		r.puts++
 		g.buf.addRune(c)
 		return
 	}
 	if g.flow == nil || g.dest != dBody || r.cfg.DropBody {
 		return
 	}
+	r.puts++
 	g.flow.add(c, g)
 }
 
