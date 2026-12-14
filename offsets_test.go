@@ -119,3 +119,35 @@ func TestOffsetsRuleShapeAndEmptyTable(t *testing.T) {
 		}
 	}
 }
+
+// A code block of several paragraphs joined into one records the location
+// of them all: from its first paragraph's first character to the end of
+// the token that ends its last. It recorded its first paragraph alone.
+func TestOffsetsJoinedCode(t *testing.T) {
+	src := "{\\rtf1\\ansi\\deff0{\\stylesheet{\\s1 Preformatted Text;}}\r\n" +
+		"\\pard\\s1 line one\\par\r\n" +
+		"\\pard\\s1   line two\\par\r\n" +
+		"\\pard\\s1 line three\\par\r\n" +
+		"\\pard after\\par\r\n" +
+		"\\pard\\s1 alone\\par}"
+	bs := blocks(extract(t, src, nil))
+	at := func(s string) int64 { return int64(strings.Index(src, s)) }
+	end := func(s string) int64 { return at(s) + int64(len(s)) }
+	want := []struct {
+		kind gofastcore.Kind
+		text string
+		loc  gofastcore.Location
+	}{
+		{gofastcore.KindCode, "line one\n  line two\nline three", gofastcore.Location{Offset: at("line one"), Length: end("line three\\par") - at("line one")}},
+		{gofastcore.KindParagraph, "after", gofastcore.Location{Offset: at("after"), Length: int64(len("after\\par"))}},
+		{gofastcore.KindCode, "alone", gofastcore.Location{Offset: at("alone"), Length: int64(len("alone\\par"))}},
+	}
+	if len(bs) != len(want) {
+		t.Fatalf("%d blocks, want %d", len(bs), len(want))
+	}
+	for i, w := range want {
+		if b := bs[i]; b.Kind != w.kind || b.Text != w.text || b.Loc != w.loc {
+			t.Errorf("block %d: %s %q %+v, want %s %q %+v", i, b.Kind, b.Text, b.Loc, w.kind, w.text, w.loc)
+		}
+	}
+}

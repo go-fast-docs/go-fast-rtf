@@ -1504,8 +1504,9 @@ func blockCost(b *gofastcore.Block) int {
 // its text on a line of its own, as go-fast-ooxml and go-fast-msbin join
 // consecutive paragraphs of code. Paragraphs with something declared of
 // them stay blocks of their own. The text is built in r.code, so a run of
-// n paragraphs costs time in proportion to its length. It reports
-// whether b was joined (or, at the text limit, dropped).
+// n paragraphs costs time in proportion to its length. The block's
+// location runs from its first paragraph to the end of its last. It
+// reports whether b was joined (or, at the text limit, dropped).
 func (r *reader) joinCode(b *gofastcore.Block, cost int) bool {
 	n := len(r.part.Blocks)
 	if n == 0 || b.Kind != gofastcore.KindCode || b.Display != 0 {
@@ -1530,6 +1531,11 @@ func (r *reader) joinCode(b *gofastcore.Block, cost int) bool {
 	r.code.WriteString(b.Text)
 	last.Text = r.code.String()
 	last.Spans = gofastcore.AppendSpansShifted(last.Spans, b.Spans, at)
+	// The block is traced to all its paragraphs: it runs to the end of
+	// the one joined last.
+	if end := b.Loc.Offset + b.Loc.Length; b.Loc.Length > 0 && last.Loc.Length > 0 && end > last.Loc.Offset+last.Loc.Length {
+		last.Loc.Length = end - last.Loc.Offset
+	}
 	return true
 }
 
