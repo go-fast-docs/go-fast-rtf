@@ -44,6 +44,10 @@ it), then the RTF is read from the start.
 
 The format is decided from the content: the file must begin, after white
 space or a byte order mark, with `{\rtf`. Anything else is `ErrMalformed`.
+A read that fails (an error of the `io.ReaderAt` other than `io.EOF`),
+at the first byte or anywhere after it, is returned too, with its
+message, wrapping `ErrMalformed`; a file that ends early is not an
+error (`input.repaired`).
 
 ## How it maps
 
@@ -190,7 +194,7 @@ one with text:
 
 | Code | Severity | What happened |
 |---|---|---|
-| `input.repaired` | info | the file ends inside open groups; it was read as far as it goes |
+| `input.repaired` | info | the file ends inside open groups; it was read as far as it goes ("the file ends inside 2 groups; it was read as far as it goes") |
 | `input.external_reference` | warning | a linked object, a picture linked to a file or address (the shape property `pibFlags` with `msoblipflagLinkToFile`, of a shape or of a picture's `\picprop`, as go-fast-msbin reads it; one with the `INCLUDEPICTURE` field that shows it), an `INCLUDEPICTURE`, `INCLUDETEXT`, `INCLUDE`, `LINK` or `IMPORT` field, a `DATABASE` field (the result of a query of a database or another data source), an `RD` field (a file a table of contents or an index takes in), a remote `\*\template`; nothing was fetched. A field's type is the first word of its instruction as go-fast-core's `fieldcode` reads it, as for .doc and .docx; a field nested in another's instruction counts too. A `LINK` field together with the linked object it shows (`\objlink`, `\objautlink` in its result) is one place, as go-fast-core counts places and go-fast-msbin and go-fast-ooxml count them. The message gives the number of places, worded by go-fast-core's `ExternalReferenceMessage`, as in every go-fast library: "2 references to files or addresses outside the document; nothing was fetched" |
 | `input.active_content` | info | a `DDE` or `DDEAUTO` field (its instruction is the field's note), a `MACROBUTTON` field, which runs a macro when clicked (its instruction, which names the macro, is the field's note; counted as a "field that runs a macro", as go-fast-msbin and go-fast-ooxml count it and as go-fast-odf counts a `text:execute-macro` field), a `HYPERLINK` field whose address is `javascript:` or `vbscript:`, which runs a script when followed (read by go-fast-core's `fieldcode.ScriptLink`; its instruction is the field's note and its address the link's; counted as an "address that runs a script (javascript:, vbscript:)", as go-fast-html counts such a link), an ActiveX control (`\objocx`; its data is handed to `Options.Child`), a `PRINT` field, which sends its instruction's text to the printer when the document is printed (its instruction is the field's note; "field that sends code to the printer"), a form field that runs a macro on entry or exit (the macros named on the field's note; a "field that runs a macro", as a `MACROBUTTON` field is, once for the field); nothing was run. A `CONTROL` or `HTMLCONTROL` field is not counted by its instruction: the `\objocx` object of its result is the control, counted once. The message, worded by go-fast-core's `ActiveContentMessage` as in every go-fast library, names each kind with its number: "2 DDE fields, 1 ActiveX control; none of it is run" |
 | `text.tracked_changes` | info | the document has insertions (`\revised`) or deletions (`\deleted`) |

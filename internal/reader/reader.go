@@ -468,12 +468,15 @@ func (r *reader) run() error {
 			r.bin(&t)
 		}
 	}
-	if err := r.lex.Err(); err != nil && r.lex.Read == 0 {
+	// A read that failed is an error wherever in the file it failed: what
+	// was read before it is not the document, and a file that ends early
+	// (below) is another thing, which the reader does not fail on.
+	if err := r.lex.Err(); err != nil {
 		return err
 	}
 	if !r.ended && !r.textCut && !r.stop {
 		depth := len(r.stack) + r.skip
-		r.repaired = fmt.Sprintf("the file ends inside %d groups; it was read as far as it goes", depth)
+		r.repaired = "the file ends inside " + counted(depth, " group", " groups") + "; it was read as far as it goes"
 		r.skip = 0
 		for len(r.stack) > 0 {
 			r.close()
