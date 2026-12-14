@@ -90,3 +90,75 @@ func TestShapeInFootnoteInTextBox(t *testing.T) {
 		t.Errorf("in a text box in a text box:\n got %s\nwant %s", got, want)
 	}
 }
+
+// TestDrawingObjectInTextBox checks that the text box of a drawing object
+// (\do ... \dptxbxtext) that stands in a shape's text box gives its
+// paragraphs, those of the shapes in it and its pictures, in the order
+// they read, as it does in the body: after the paragraph of the text box
+// it stands in. It was taken for the shape's own text box, and its blocks
+// went to the shape's text box once the shape ended, after the text box
+// had: they were lost.
+func TestDrawingObjectInTextBox(t *testing.T) {
+	hidden := `{\sp{\sn fHidden}{\sv 1}}`
+	pib := `{\sp{\sn pib}{\sv {\pict\pngblip 89504e47}}}{\sp{\sn wzDescription}{\sv Alt}}`
+	do := func(text string) string { return `{\do\dobxpage{\dptxbx{\dptxbxtext ` + text + `\par}}}` }
+	box := func(props string) string { return `{\shp{\*\shpinst` + props + `{\shptxt S\par}}}` }
+	for _, c := range []struct {
+		name string
+		// in is the text with the drawing object, in a text box; the same
+		// text in the body must give the same blocks.
+		in, want string
+	}{
+		{"in a text box",
+			`B` + do(`D1\par D2`+box("")) + `B2\par C\par`,
+			"paragraph:BB2 paragraph:D1 paragraph:D2 paragraph:S paragraph:C"},
+		{"in a table cell of a text box",
+			`\intbl B` + do(`D1\par D2`+box("")) + `B2\cell\row\pard C\par`,
+			"table:[BB2] paragraph:D1 paragraph:D2 paragraph:S paragraph:C"},
+		{"a hidden shape in it",
+			`B` + do(`D1\par D2`+box(hidden)) + `B2\par C\par`,
+			"paragraph:BB2 paragraph:D1 paragraph:D2 paragraph:S(hidden) paragraph:C"},
+		{"nested twice",
+			`B` + do(`D1`+do(`E1\par E2`+box(""))+`\par D2`) + `B2\par C\par`,
+			"paragraph:BB2 paragraph:D1 paragraph:E1 paragraph:E2 paragraph:S paragraph:D2 paragraph:C"},
+		{"with a picture of a shape in it and one in its text",
+			`B` + do(`D1\par D2`+box(pib)+`{\pict\pngblip 89504e47}`) + `B2\par C\par`,
+			"paragraph:BB2 paragraph:D1 paragraph:D2 image:Alt paragraph:S image: paragraph:C"},
+		{"a text box of no shape (\\shptxt)",
+			`B{\shptxt D1\par D2` + box("") + `\par}B2\par C\par`,
+			"paragraph:BB2 paragraph:D1 paragraph:D2 paragraph:S paragraph:C"},
+	} {
+		got := shown(extract(t, wrap(`{\shp{\*\shpinst{\shptxt `+c.in+`}}}`), nil))
+		if got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+		if body := shown(extract(t, wrap(`\pard `+c.in), nil)); body != c.want {
+			t.Errorf("%s, in the body:\n got %s\nwant %s", c.name, body, c.want)
+		}
+	}
+	for _, c := range []struct{ name, src, want string }{
+		// In a shape that declares itself hidden, its text is hidden with
+		// the shape's.
+		{"in a hidden shape",
+			`{\shp{\*\shpinst` + hidden + `{\shptxt B` + do(`D1\par D2`+box("")) + `B2\par C\par}}}`,
+			"paragraph:BB2(hidden) paragraph:D1(hidden) paragraph:D2(hidden) paragraph:S(hidden) paragraph:C(hidden)"},
+		// In the text box of a shape that is in a text box itself: the
+		// text was given, before the paragraph it stands in.
+		{"in a text box in a text box",
+			`{\shp{\*\shpinst{\shptxt O{\shp{\*\shpinst{\shptxt A` + do("X") + `A2\par}}}\par}}}`,
+			"paragraph:O paragraph:AA2 paragraph:X"},
+		// In a footnote in a text box, it is the note's.
+		{"in a footnote in a text box",
+			`{\shp{\*\shpinst{\shptxt B{\footnote N` + do("D1") + `\par}\par}}}`,
+			"paragraph:B footnote:N|D1"},
+		// A drawing object that stands in a shape and not in its text
+		// box is read as the shape's text box, as it was.
+		{"in a shape, outside its text box",
+			`{\shp{\*\shpinst` + do("D1") + `{\shptxt B\par}` + pib + `}}`,
+			"image:Alt paragraph:D1 paragraph:B"},
+	} {
+		if got := shown(extract(t, wrap(c.src), nil)); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}

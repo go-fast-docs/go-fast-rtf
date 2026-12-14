@@ -466,9 +466,18 @@ func (r *reader) word(t *token.Token) {
 		r.openShape(g)
 	case "shpinst", "shppict", "ud", "result":
 	case "shptxt", "dptxbxtext": // \dptxbxtext: the text box of a Word 6/95 drawing object
-		f := &flow{r: r, kind: flowBox, parent: g.flow, shape: r.shape}
-		if r.shape != nil {
-			r.shape.textBox = true
+		f := &flow{r: r, kind: flowBox, parent: g.flow}
+		if s := r.shape; s != nil && s.flow == g.flow {
+			// The text box of the shape being read: it stands in the
+			// shape, with no other flow between them. A text box inside
+			// the shape's own text box (a drawing object's there, or one
+			// in a footnote of it) is not the shape's: its text is that of
+			// the flow it stands in, after the paragraph it stands in.
+			// (Taken for the shape's, its blocks were kept until the
+			// shape ended and then given to that flow, which had ended:
+			// they were lost.)
+			f.shape = s
+			s.textBox = true
 		}
 		g.flow, g.buf, g.dest, g.p = f, nil, dBody, defaultPara()
 		g.onClose = f.end
