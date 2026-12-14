@@ -6,6 +6,8 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-rtf/internal/nfc"
 	"github.com/go-fast-docs/go-fast-rtf/internal/token"
 )
 
@@ -377,10 +379,6 @@ func (r *reader) word(t *token.Token) {
 		if g.flow != nil && g.flow.kind == flowFootnote {
 			g.flow.autoMark = true
 		}
-	case "ftnnar", "ftnnalc", "ftnnauc", "ftnnrlc", "ftnnruc":
-		r.ftnFmt = numberFormat(name[4:])
-	case "aftnnar", "aftnnalc", "aftnnauc", "aftnnrlc", "aftnnruc":
-		r.endFmt = numberFormat(name[5:])
 	case "annotation":
 		r.noteFlow(g, flowNote)
 	case "atnid", "atnauthor":
@@ -591,6 +589,16 @@ func (r *reader) word(t *token.Token) {
 		} else {
 			r.skipGroup()
 		}
+	default:
+		// The number format of footnotes (\ftnnar, \ftnnchi, ...) and of
+		// endnotes (\aftnnrlc, ...).
+		if format, endnote, ok := nfc.NoteFormat(name); ok {
+			if endnote {
+				r.endFmt = format
+			} else {
+				r.ftnFmt = format
+			}
+		}
 	}
 }
 
@@ -789,20 +797,6 @@ func (r *reader) par(g *group) {
 	case g.flow != nil && g.dest == dBody:
 		g.flow.endPara(g.para())
 	}
-}
-
-func numberFormat(s string) string {
-	switch s {
-	case "alc":
-		return "alpha"
-	case "auc":
-		return "ALPHA"
-	case "rlc":
-		return "roman"
-	case "ruc":
-		return "ROMAN"
-	}
-	return "arabic"
 }
 
 func (r *reader) fontWord(name string, v int32) {
@@ -1039,12 +1033,12 @@ func (r *reader) endNote(f *flow, parent *flow) {
 		if f.endnote {
 			r.endNum++
 			if len(out) > 0 {
-				out[0].Marker = formatNumber(r.endNum, r.endFmt)
+				out[0].Marker = r.noteNumber(r.endNum, r.endFmt)
 			}
 		} else {
 			r.ftnNum++
 			if len(out) > 0 {
-				out[0].Marker = formatNumber(r.ftnNum, r.ftnFmt)
+				out[0].Marker = r.noteNumber(r.ftnNum, r.ftnFmt)
 			}
 		}
 	}
@@ -1057,6 +1051,18 @@ func (r *reader) endNote(f *flow, parent *flow) {
 			r.add(b)
 		}
 	}
+}
+
+// noteNumber writes the number n of a footnote or an endnote in the
+// document's format for them, by go-fast-core's numbering, as
+// go-fast-ooxml writes a note's number. A format the numbering does not
+// know is written in decimal, and counted
+// (text.numbering_format_unknown).
+func (r *reader) noteNumber(n int, format string) string {
+	if !numbering.Known(format) {
+		r.unknownFormats.Add(format, 1)
+	}
+	return numbering.FormatNumber(n, format)
 }
 
 func (r *reader) docVar(g *group) {

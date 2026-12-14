@@ -538,7 +538,8 @@ func (l *Lexer) readBin(out *Token) {
 
 // names are the names of the control words that the readers of this
 // module (internal/reader and internal/htmlrtf) look for: every string
-// those packages hold that could be one, which TestNamesKnown checks. A
+// those packages hold that could be one, which TestNamesKnown checks,
+// and the words internal/nfc knows for the reader. A
 // word with another name is one no reader reads, and its name is not
 // given: it would be allocated for nothing.
 var names = []string{
@@ -602,6 +603,16 @@ var names = []string{
 	"upperRoman", "upr", "userprops", "v", "wbitmap", "wmetafile", "wmf",
 	"wzDescription", "x", "xc", "xe", "xl", "xlsb", "xlsm", "xlsx",
 	"xmlnstbl", "yr", "zwbo", "zwj", "zwnbo", "zwnj",
+	// The number formats of footnotes and endnotes, which internal/nfc
+	// names (TestNoteWordsKnown).
+	"aftnnchi", "aftnnchosung", "aftnncnum", "aftnndbar", "aftnndbnum",
+	"aftnndbnumd", "aftnndbnumk", "aftnndbnumt", "aftnnganada", "aftnngbnum",
+	"aftnngbnumd", "aftnngbnumk", "aftnngbnuml", "aftnnzodiac", "aftnnzodiacd",
+	"aftnnzodiacl",
+	"ftnnchi", "ftnnchosung", "ftnncnum", "ftnndbar", "ftnndbnum",
+	"ftnndbnumd", "ftnndbnumk", "ftnndbnumt", "ftnnganada", "ftnngbnum",
+	"ftnngbnumd", "ftnngbnumk", "ftnngbnuml", "ftnnzodiac", "ftnnzodiacd",
+	"ftnnzodiacl",
 }
 
 // words is names by name, for the tests.

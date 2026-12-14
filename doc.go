@@ -49,6 +49,10 @@
 //	                          values, or replaced by U+FFFD where
 //	                          windows-1252 has none; the message gives
 //	                          both counts
+//	text.numbering_format_unknown  label numbers of list items or of
+//	                          notes were written in decimal, as their
+//	                          numbering format is not known; the message
+//	                          gives the count for each format
 //	input.unread_content      content this version does not read (an
 //	                          equation; the macros of a form field outside
 //	                          a field, which no note names); the message

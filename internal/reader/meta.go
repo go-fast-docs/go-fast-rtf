@@ -96,44 +96,6 @@ func (r *reader) commentDate(text string) (date string, kept bool) {
 	return iso, false
 }
 
-// formatNumber writes a note number in the document's numbering format.
-func formatNumber(n int, format string) string {
-	switch format {
-	case "roman", "ROMAN":
-		s := roman(n)
-		if format == "ROMAN" {
-			return strings.ToUpper(s)
-		}
-		return s
-	case "alpha", "ALPHA":
-		s := ""
-		for m := n; m > 0; m = (m - 1) / 26 {
-			s = string(rune('a'+(m-1)%26)) + s
-		}
-		if format == "ALPHA" {
-			return strings.ToUpper(s)
-		}
-		return s
-	}
-	return strconv.Itoa(n)
-}
-
-func roman(n int) string {
-	if n <= 0 || n >= 4000 {
-		return strconv.Itoa(n)
-	}
-	vals := []int{1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1}
-	syms := []string{"m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"}
-	var b strings.Builder
-	for i, v := range vals {
-		for n >= v {
-			b.WriteString(syms[i])
-			n -= v
-		}
-	}
-	return b.String()
-}
-
 // Metadata.
 
 // dateBuf is a date of \info being read: the numbers of its control

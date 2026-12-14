@@ -305,8 +305,15 @@ func (f *flow) endParaAt(p para, level int) {
 	// the file gives no \listtext, the label is computed from the list's
 	// definition, as go-fast-ooxml and go-fast-msbin compute Word's. An
 	// empty paragraph counts and gives no block (below).
+	// labelled says the block's label is one written here, whose numbers
+	// in a format not known are counted: where the label is then not
+	// given, they are taken back (labelNotGiven).
+	labelled := false
 	if p.ls > 0 {
-		if label, ok := f.r.listLabel(p); ok && !hasMarker && label != "" && text != "" {
+		label, ok := f.r.listLabel(p)
+		if labelled = ok && !hasMarker && label != "" && text != ""; !labelled {
+			f.r.labelNotGiven()
+		} else {
 			// A control character the level's \leveltext gives is left
 			// out of the label and counted, as put1 leaves one out of a
 			// \listtext and of the text; a code point from U+0080 to
@@ -344,7 +351,12 @@ func (f *flow) endParaAt(p para, level int) {
 		// numbered paragraph.
 		switch {
 		case text != "":
-			f.emit(f.r.paraBlock(f, p, text, spans, hidden, marker, hasMarker))
+			b := f.r.paraBlock(f, p, text, spans, hidden, marker, hasMarker)
+			if labelled && b.Marker == "" {
+				// A title or a subtitle, which has no label.
+				f.r.labelNotGiven()
+			}
+			f.emit(b)
 		case !hasMarker && f.inBody() && f.r.paraRule(p):
 			// An empty paragraph in a style named Horizontal Line: the
 			// style declares a break (core's KindOfStyle).

@@ -327,7 +327,13 @@ type reader struct {
 	// the buffers atnAuthor and atnID were read from, to report a cut
 	atnAuthorCut, atnIDCut *strbuf
 	ftnNum, endNum         int
-	ftnFmt, endFmt         string
+	// ftnFmt and endFmt are the number formats of footnotes and of
+	// endnotes, by the names go-fast-core's numbering takes (nfc.Format).
+	ftnFmt, endFmt string
+	// unknownFormats counts the numbers of labels given (of list items
+	// and of notes) that were written in decimal because the numbering
+	// does not know their format, for text.numbering_format_unknown.
+	unknownFormats numbering.UnknownFormats
 
 	// counts for warnings
 	deleted, inserted int
@@ -406,12 +412,13 @@ func Read(ctx context.Context, src io.Reader, cfg Config) (*gofastcore.Document,
 		delivered: map[string]bool{},
 		info:      map[string]*strbuf{},
 		dates:     map[string]*dateBuf{},
-		ftnFmt:    "arabic", endFmt: "roman",
+		ftnFmt:    "decimal", endFmt: "lowerRoman",
 	}
 	if r.opts == nil {
 		r.opts = &gofastcore.Options{}
 	}
 	r.body = &flow{r: r, kind: flowBody}
+	r.num.Unknown = &r.unknownFormats
 	r.pend = r.pend0[:0]
 	defer r.lex.Release()
 	if err := r.run(); err != nil {
@@ -1209,6 +1216,10 @@ func (r *reader) finish() {
 	}
 	if msg := gofastcore.C1ReadAsWindows1252Message(r.c1.Mapped, r.c1.Replaced, ""); msg != "" {
 		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextC1ReadAsWindows1252, msg)
+	}
+	// Worded by core, the same in every library.
+	if msg := r.unknownFormats.Message(); msg != "" {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextNumberingFormatUnknown, msg)
 	}
 	r.unmappedWarnings(part)
 	if r.unsupported > 0 {

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/go-fast-docs/go-fast-rtf/internal/nfc"
 )
 
 func all(src string, keep int64) []Token {
@@ -129,5 +131,20 @@ func TestNamesKnown(t *testing.T) {
 	}
 	if wordName([]byte("insrsid")) != "" || wordName([]byte("par")) != "par" {
 		t.Error("names")
+	}
+}
+
+// TestNoteWordsKnown checks that the control words of the number formats
+// of footnotes and endnotes, which internal/nfc names for the reader, are
+// interned: the reader holds none of them as a string of its own.
+func TestNoteWordsKnown(t *testing.T) {
+	ws := nfc.NoteWords()
+	if len(ws) != 42 {
+		t.Errorf("%d words, want the 21 formats of footnotes and of endnotes", len(ws))
+	}
+	for _, w := range ws {
+		if wordName([]byte(w)) != w {
+			t.Errorf("%q is not interned", w)
+		}
 	}
 }
