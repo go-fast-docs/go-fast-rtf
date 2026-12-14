@@ -60,6 +60,9 @@ type flow struct {
 	delLost   int64 // bytes of deleted text past maxDeletion
 	delAuthor string
 	delDate   string
+	// delDateKept says delDate is not a date that can be read, kept as
+	// written (noteDate); dateKept says so of date.
+	delDateKept, dateKept bool
 
 	after  []gofastcore.Block
 	tables []*table
@@ -86,7 +89,8 @@ func (f *flow) add(c rune, g *group) {
 	f.lastP.lang = g.c.lang
 	if g.c.deleted {
 		if len(f.del) == 0 {
-			f.delAuthor, f.delDate = r.revAuthor(g.c.revDel), dttm(g.c.dttmDel)
+			f.delAuthor = r.revAuthor(g.c.revDel)
+			f.delDate, f.delDateKept = noteDate(g.c.dttmDel)
 		}
 		// As strbuf.addRune: the text is cut at the first rune that does
 		// not fit.
@@ -236,6 +240,9 @@ func (f *flow) flushDel() {
 	}
 	if f.delDate != "" {
 		attrs[gofastcore.AttrDate] = f.delDate
+		if f.delDateKept {
+			f.r.keptDates++
+		}
 	}
 	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: attrs}
 	f.r.holdBlock(&b)

@@ -139,7 +139,7 @@ func (r *reader) word(t *token.Token) {
 		return
 	case dDate:
 		if r.date != nil {
-			r.date.set(name, v)
+			r.date.set(name, v, has)
 		}
 		return
 	case dPict:
@@ -154,7 +154,7 @@ func (r *reader) word(t *token.Token) {
 		switch name {
 		case "creatim", "revtim", "printim", "buptim":
 			g.dest = dDate
-			r.date = &dateBuf{}
+			r.date = newDate()
 			r.dates[name] = r.date
 			return
 		}
@@ -401,7 +401,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.kind == flowNote {
-				f.date = dttm(parseInt(b.String()))
+				f.date, f.dateKept = commentDate(b.String())
 				r.cutBuf(atBody, "comment dates (\\atndate) are cut at", b)
 			}
 		}
@@ -981,6 +981,9 @@ func (r *reader) endNote(f *flow, parent *flow) {
 			}
 			if f.date != "" {
 				b.Attrs[gofastcore.AttrDate] = f.date
+				if f.dateKept {
+					r.keptDates++
+				}
 			}
 		} else {
 			b.Kind = gofastcore.KindFootnote

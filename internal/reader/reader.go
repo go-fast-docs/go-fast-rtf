@@ -321,6 +321,10 @@ type reader struct {
 	// damagedObjects counts the embedded objects whose file could not be
 	// read to its end.
 	damagedObjects int
+	// keptDates counts the notes of comments and tracked deletions whose
+	// date is not a date that can be read, kept as written in their
+	// Attrs["date"] (noteDate, commentDate).
+	keptDates int
 	// dde counts DDE and DDEAUTO fields, activeX ActiveX controls
 	// (\objocx): what asks another program to run; formMacros the form
 	// fields that name a macro to run on entry or exit (\ffentrymcr,
@@ -1176,6 +1180,9 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextTrackedChanges,
 			trackedMessage(r.inserted, r.deleted))
 	}
+	if r.keptDates > 0 {
+		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, keptDatesMessage(r.keptDates))
+	}
 	if r.removed > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, controlsMessage(r.removed))
 	}
@@ -1603,6 +1610,15 @@ func (r *reader) storedPart() {
 	r.cutWarnings(atStore, r.store.Warn)
 	r.store.Finish()
 	r.doc.Parts = append(r.doc.Parts, *r.store)
+}
+
+// keptDatesMessage says that the dates of n notes are kept as written,
+// in the words a date of the metadata is said in (metadata).
+func keptDatesMessage(n int) string {
+	if n == 1 {
+		return `1 date of a comment or of a tracked deletion is not a date that can be read; it is kept as written in the note's Attrs["date"]`
+	}
+	return strconv.Itoa(n) + ` dates of comments or of tracked deletions are not dates that can be read; they are kept as written in the notes' Attrs["date"]`
 }
 
 // controlsMessage says that n control characters were removed.

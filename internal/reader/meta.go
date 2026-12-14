@@ -2,6 +2,7 @@ package reader
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -37,26 +38,62 @@ func (r *reader) revAuthor(i int32) string {
 }
 
 // dttm turns a date in the packed DTTM form RTF uses for revisions and
-// comments into ISO 8601.
-func dttm(v int32) string {
+// comments into ISO 8601, as go-fast-msbin reads Word's. Zero is no date:
+// "" and ok. A value that is not a date (a month 0 or 13, a day its month
+// does not have, an hour past 23) gives "" and not ok: it is not made
+// into another date.
+func dttm(v int32) (iso string, ok bool) {
 	if v == 0 {
-		return ""
+		return "", true
 	}
 	u := uint32(v)
-	minute, hour, day := u&0x3F, (u>>6)&0x1F, (u>>11)&0x1F
-	month, year := (u>>16)&0xF, 1900+(u>>20)&0x1FF
-	if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 {
-		return ""
+	minute, hour, day := int(u&0x3F), int((u>>6)&0x1F), int((u>>11)&0x1F)
+	month, year := int((u>>16)&0xF), 1900+int((u>>20)&0x1FF)
+	if !validDate(year, month, day) || hour > 23 || minute > 59 {
+		return "", false
 	}
-	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00", year, month, day, hour, minute)
+	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00", year, month, day, hour, minute), true
 }
 
-func parseInt(s string) int32 {
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-	if err != nil {
-		return 0
+// validDate reports whether the calendar has the day: a month of 1 to 12
+// and a day that month has in that year.
+func validDate(year, month, day int) bool {
+	if month < 1 || month > 12 || day < 1 || day > 31 {
+		return false
 	}
-	return int32(n)
+	t := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	return t.Day() == day && int(t.Month()) == month
+}
+
+// noteDate reads the packed date of a tracked deletion (\revdttmdel) for
+// its note's Attrs["date"]. One that is not a date is kept as written,
+// the number in decimal, and kept says so: it is counted where the note
+// is given (reader.keptDates).
+func noteDate(v int32) (date string, kept bool) {
+	iso, ok := dttm(v)
+	if !ok {
+		return strconv.Itoa(int(v)), true
+	}
+	return iso, false
+}
+
+// commentDate reads the date of a comment (\atndate), a packed date
+// written in decimal, as noteDate reads a deletion's: text that is not a
+// number of 32 bits, or whose number is not a date, is kept as written.
+func commentDate(text string) (date string, kept bool) {
+	text = cleanText(text)
+	if text == "" {
+		return "", false
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || n < math.MinInt32 || n > math.MaxUint32 {
+		return text, true
+	}
+	iso, ok := dttm(int32(uint32(n)))
+	if !ok {
+		return text, true
+	}
+	return iso, false
 }
 
 // formatNumber writes a note number in the document's numbering format.
@@ -99,9 +136,31 @@ func roman(n int) string {
 
 // Metadata.
 
-type dateBuf struct{ yr, mo, dy, hr, min, sec int32 }
+// dateBuf is a date of \info being read: the numbers of its control
+// words, and the words as written.
+type dateBuf struct {
+	yr, mo, dy, hr, min, sec int32
+	// raw holds the date as written: its control words (\yr, \mo, \dy,
+	// \hr, \min, \sec) in the order of the file, each with its number as
+	// the lexer reads it, "\yr2024\mo13\dy1". It is what a date that
+	// cannot be read is kept as. store is its first store, which the
+	// words of a date fit in.
+	raw   strbuf
+	store [64]byte
+}
 
-func (d *dateBuf) set(name string, v int32) {
+// newDate is a date to read the control words of.
+func newDate() *dateBuf {
+	d := &dateBuf{}
+	d.raw = strbuf{b: d.store[:0], limit: maxDateWords}
+	return d
+}
+
+// maxDateWords bounds a date of \info as written (dateBuf.raw); the six
+// words of a date take 60 bytes at most.
+const maxDateWords = 256
+
+func (d *dateBuf) set(name string, v int32, has bool) {
 	switch name {
 	case "yr":
 		d.yr = v
@@ -115,15 +174,39 @@ func (d *dateBuf) set(name string, v int32) {
 		d.min = v
 	case "sec":
 		d.sec = v
+	default:
+		return
 	}
+	var store [48]byte
+	word := append(append(store[:0], '\\'), name...)
+	if has {
+		word = strconv.AppendInt(word, int64(v), 10)
+	}
+	d.raw.addRun(word)
 }
 
-func (d *dateBuf) time() (time.Time, bool) {
-	if d == nil || d.yr < 1 || d.yr > 9999 || d.mo < 1 || d.mo > 12 || d.dy < 1 || d.dy > 31 ||
-		d.hr < 0 || d.hr > 23 || d.min < 0 || d.min > 59 || d.sec < 0 || d.sec > 59 {
-		return time.Time{}, false
+// What a date of \info is.
+const (
+	dateNone    = iota // not written, or all zero
+	dateRead           // a date
+	dateWritten        // written, and not a date that can be read
+)
+
+// time reads the date. A date whose numbers are all zero is no date, as
+// Word writes \printim for a document never printed and as
+// go-fast-msbin reads a FILETIME of zero: dateNone, and nothing is said.
+// Any other that the calendar does not have (a month 13, a 31 February: it
+// is not rolled over into March) or with a time of day there is not is
+// dateWritten: it is kept as written (raw) and said.
+func (d *dateBuf) time() (time.Time, int) {
+	if d == nil || d.yr == 0 && d.mo == 0 && d.dy == 0 && d.hr == 0 && d.min == 0 && d.sec == 0 {
+		return time.Time{}, dateNone
 	}
-	return time.Date(int(d.yr), time.Month(d.mo), int(d.dy), int(d.hr), int(d.min), int(d.sec), 0, time.UTC), true
+	if d.yr < 1 || d.yr > 9999 || !validDate(int(d.yr), int(d.mo), int(d.dy)) ||
+		d.hr < 0 || d.hr > 23 || d.min < 0 || d.min > 59 || d.sec < 0 || d.sec > 59 {
+		return time.Time{}, dateWritten
+	}
+	return time.Date(int(d.yr), time.Month(d.mo), int(d.dy), int(d.hr), int(d.min), int(d.sec), 0, time.UTC), dateRead
 }
 
 func (r *reader) infoBuf(name string) *strbuf {
@@ -152,12 +235,6 @@ func (r *reader) metadata() {
 	if k := get("keywords"); k != "" {
 		m.Keywords = []string{k}
 	}
-	if t, ok := r.dates["creatim"].time(); ok {
-		m.Created = t
-	}
-	if t, ok := r.dates["revtim"].time(); ok {
-		m.Modified = t
-	}
 	if lang, ok := langid.Tag(uint32(r.lang)); ok {
 		m.Language = lang
 	}
@@ -167,9 +244,29 @@ func (r *reader) metadata() {
 			extra[k] = v
 		}
 	}
-	for k, name := range map[string]string{"printim": "printed", "buptim": "backed_up"} {
-		if t, ok := r.dates[k].time(); ok {
-			extra[name] = t.Format("2006-01-02T15:04:05")
+	// The dates, in a fixed order. One that is not a date that can be
+	// read fills nothing: it is kept as written under its control word,
+	// and said in the words go-fast-ooxml, go-fast-odf and go-fast-pdf say
+	// it in.
+	for _, word := range [...]string{"creatim", "revtim", "printim", "buptim"} {
+		d := r.dates[word]
+		switch t, what := d.time(); what {
+		case dateRead:
+			switch word {
+			case "creatim":
+				m.Created = t
+			case "revtim":
+				m.Modified = t
+			case "printim":
+				extra["printed"] = t.Format("2006-01-02T15:04:05")
+			case "buptim":
+				extra["backed_up"] = t.Format("2006-01-02T15:04:05")
+			}
+		case dateWritten:
+			extra[word] = d.raw.String()
+			r.cutBuf(atDoc, "dates of \\info kept as written are cut at", &d.raw)
+			r.doc.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+				fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", "the \\"+word+" of the document information", word))
 		}
 	}
 	if r.generator != nil {
