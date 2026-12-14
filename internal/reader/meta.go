@@ -377,7 +377,7 @@ func (r *reader) openField(g *group) {
 					// And the macros it runs on entry and on exit.
 					f.form.nameMacros(b.Attrs)
 				}
-				top.flow.after = append(top.flow.after, b)
+				top.flow.after = append(top.flow.after, later{b: b})
 				noted = true
 			}
 		}
@@ -550,7 +550,7 @@ func (r *reader) openEntry(g *group, name string) {
 		if text == "" {
 			return
 		}
-		f.after = append(f.after, r.fieldNote(entryWords[name]+" "+text, r.groupLoc(at)))
+		f.after = append(f.after, later{b: r.fieldNote(entryWords[name]+" "+text, r.groupLoc(at))})
 	}
 }
 

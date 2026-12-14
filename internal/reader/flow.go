@@ -67,7 +67,7 @@ type flow struct {
 	// written (noteDate); dateKept says so of date.
 	delDateKept, dateKept bool
 
-	after  []gofastcore.Block
+	after  []later
 	tables []*table
 	defs   []rowDef
 
@@ -254,7 +254,7 @@ func (f *flow) flushDel() {
 	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: attrs,
 		Loc: gofastcore.Location{Offset: f.delFrom, Length: max(f.delTo-f.delFrom, 1)}}
 	f.r.holdBlock(&b)
-	f.after = append(f.after, b)
+	f.after = append(f.after, later{b: b})
 }
 
 // maxDeletion bounds the text of one tracked deletion.
@@ -334,9 +334,7 @@ func (f *flow) endParaAt(p para, level int) {
 				Loc: gofastcore.Location{Offset: f.r.tokFrom, Length: max(f.r.tokTo-f.r.tokFrom, 1)}}
 			f.emit(b)
 		}
-		for _, b := range f.after {
-			f.emit(b)
-		}
+		f.emitLater(f.after)
 		if f.kind == flowBody {
 			f.r.held = 0 // all that was held has been added
 		}
@@ -571,10 +569,11 @@ func (f *flow) emit(b gofastcore.Block) {
 			// Held until the shape ends: its properties, fHidden among
 			// them, may follow its text.
 			f.r.holdBlock(&b)
+			f.shape.cost += heldCost(&b)
 			f.shape.boxed = append(f.shape.boxed, boxed{parent: f.parent, b: b})
 		} else if f.parent != nil {
 			f.r.holdBlock(&b)
-			f.parent.after = append(f.parent.after, b)
+			f.parent.after = append(f.parent.after, later{b: b})
 		} else {
 			f.r.add(b)
 		}
@@ -586,15 +585,38 @@ func (f *flow) emit(b gofastcore.Block) {
 	}
 }
 
+// emitLater hands what waited for a paragraph or a table of the flow to
+// end to where the flow's blocks go, in the order it came: a block as emit
+// hands one, and a shape that ended in the flow, a text box, to the shape
+// the text box is of, which keeps it as it keeps a member of a group
+// (shape.members) and gives its blocks where it gives its own. The cost of
+// the shape's blocks is held in one sum, which fits where each of them
+// held in turn does. Where it does not fit, reading stops there, and the
+// blocks are handed one by one, so that what is held is what fits of
+// them.
+func (f *flow) emitLater(list []later) {
+	for i := range list {
+		l := &list[i]
+		switch {
+		case l.s == nil:
+			f.emit(l.b)
+		case f.kind == flowBox && f.shape != nil && (l.s.cost == 0 || f.r.hold(l.s.cost)):
+			f.shape.cost += l.s.cost
+			f.shape.members = append(f.shape.members, member{at: len(f.shape.boxed), s: l.s, boxed: true, parent: f.parent})
+		default:
+			l.s.flatten(func(b *boxed) { f.emit(b.b) })
+		}
+		l.s = nil
+	}
+}
+
 // end finishes the flow: the paragraph left open and the tables.
 func (f *flow) end() {
 	if f.t.Len() > 0 || f.marker != nil || len(f.del) > 0 {
 		f.endPara(f.lastP)
 	}
 	f.finishTables()
-	for _, b := range f.after {
-		f.emit(b)
-	}
+	f.emitLater(f.after)
 	f.after = f.after[:0]
 }
 
@@ -715,7 +737,7 @@ type table struct {
 	vopen      map[int]int
 	headerRows int
 	pastHeader bool
-	after      []gofastcore.Block
+	after      []later
 	// The table's place in the file and the current row's (from the
 	// first character of their first paragraph to the end of the last
 	// token read in them), and each row's.
@@ -887,9 +909,7 @@ func (f *flow) finishTables() {
 	if b, ok := t.block(); ok {
 		f.emit(b)
 	}
-	for _, b := range t.after {
-		f.emit(b)
-	}
+	f.emitLater(t.after)
 }
 
 // block makes the table's block.
