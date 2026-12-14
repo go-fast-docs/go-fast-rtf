@@ -32,6 +32,8 @@ type shape struct {
 	// (flatten), so that shapes nested in groups or in text boxes cost no
 	// more than their blocks, however deep. cost is what holding the
 	// blocks the shape gives costs, its members' with its own (heldCost).
+	// A text box of no shape has a shape that is nothing but this, to keep
+	// its blocks and what ended in it (flow.keeper).
 	boxed   []boxed
 	own     []boxed
 	members []member
@@ -76,8 +78,9 @@ type member struct {
 }
 
 // later is what waits in a flow for the paragraph being read, or its
-// table, to end: a block, or a shape that ended in the flow (s), whose
-// blocks stand where the shape does (flow.emitLater).
+// table, to end: a block, or a shape that ended in the flow, or the
+// keeper of a text box of no shape that stands in it (s), whose blocks
+// stand where the shape does (flow.emitLater, flow.keeper).
 type later struct {
 	b gofastcore.Block
 	s *shape
@@ -181,25 +184,26 @@ func (r *reader) openShape(g *group) {
 		}
 		box := top.flow
 		switch {
-		case s.prev != nil && box != nil && box.kind == flowBox && box.shape == s.prev:
-			// A shape in another shape's text box: its blocks are
-			// that text's, after the paragraph the shape stands in. The
-			// shape waits there, not copies of its blocks: the other
-			// shape keeps it where that paragraph ends (emitLater), and
-			// the outermost shape gives its blocks.
-			box.after = append(box.after, later{s: s})
 		case s.prev != nil && s.prev.flow == s.flow:
 			// A shape in a group: the group may be hidden too, which is
 			// known where the group ends. The group keeps the shape, and
 			// the outermost shape gives its blocks.
 			s.prev.cost += s.cost
 			s.prev.members = append(s.prev.members, member{at: len(s.prev.boxed), s: s})
+		case box != nil && box.keeper() != nil:
+			// A shape in a text box, another shape's or one of no shape
+			// (a drawing object's): its blocks are that text's, after the
+			// paragraph the shape stands in. The shape waits there, not
+			// copies of its blocks: the text box's keeper keeps it where
+			// that paragraph ends (emitLater), and the outermost gives its
+			// blocks.
+			box.after = append(box.after, later{s: s})
 		default:
-			// A shape in no other, or one in a flow of its own inside
-			// another shape, such as a footnote in that shape's text box:
-			// its blocks are that flow's, a footnote's the note's as those
-			// of a shape in a footnote of the body are, and are given to
-			// it here, while it is being read. (Kept by the other shape as
+			// A shape in the body, or in a flow of its own inside another
+			// shape, such as a footnote in that shape's text box: its
+			// blocks are that flow's, a footnote's the note's as those of
+			// a shape in a footnote of the body are, and are given to it
+			// here, while it is being read. (Kept by the other shape as
 			// a member of a group is, they were given to the footnote when
 			// that shape ended, after the footnote had, and were lost.)
 			s.flatten(func(b *boxed) {
