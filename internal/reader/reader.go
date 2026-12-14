@@ -601,6 +601,9 @@ func (r *reader) close() {
 		}
 		r.fontNamed() // an entry that ends without its ";"
 	}
+	// The slot is cleared: what the group held (its flow, a shape's
+	// blocks through it) is not kept by the stack's store past its end.
+	r.stack[len(r.stack)-1] = group{}
 	r.stack = r.stack[:len(r.stack)-1]
 	if len(r.stack) == 0 {
 		r.body.end()
@@ -615,6 +618,7 @@ func (r *reader) skipGroup() {
 	if !r.firstWord || len(r.stack) <= 1 {
 		return
 	}
+	r.stack[len(r.stack)-1] = group{}
 	r.stack = r.stack[:len(r.stack)-1]
 	r.skip = 1
 }
