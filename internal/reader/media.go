@@ -51,6 +51,11 @@ type shape struct {
 	// gives carries it (openShape); the text of its text box goes by its
 	// own character properties.
 	display gofastcore.Display
+	// flow is the flow the shape stands in, where \shp or \shpgrp is: a
+	// shape of a group stands in the flow its group stands in, and a shape
+	// with a flow of its own around it (a footnote, a comment, a header)
+	// inside another shape does not, and is no member of that shape.
+	flow *flow
 }
 
 // boxed is a block of a shape's text box and the flow it goes to.
@@ -118,7 +123,7 @@ func (r *reader) openShape(g *group) {
 	// box (\shptxt) is text of its own, with its own character properties:
 	// they are the anchor's until the box changes them (\plain, \v0), so
 	// it is hidden with the shape unless it says otherwise.
-	s := &shape{prev: r.shape, display: displayOf(&g.c)}
+	s := &shape{prev: r.shape, display: displayOf(&g.c), flow: g.flow}
 	r.shape = s
 	at := g.at
 	g.onClose = func() {
@@ -183,13 +188,20 @@ func (r *reader) openShape(g *group) {
 			// shape keeps it where that paragraph ends (emitLater), and
 			// the outermost shape gives its blocks.
 			box.after = append(box.after, later{s: s})
-		case s.prev != nil:
+		case s.prev != nil && s.prev.flow == s.flow:
 			// A shape in a group: the group may be hidden too, which is
 			// known where the group ends. The group keeps the shape, and
 			// the outermost shape gives its blocks.
 			s.prev.cost += s.cost
 			s.prev.members = append(s.prev.members, member{at: len(s.prev.boxed), s: s})
 		default:
+			// A shape in no other, or one in a flow of its own inside
+			// another shape, such as a footnote in that shape's text box:
+			// its blocks are that flow's, a footnote's the note's as those
+			// of a shape in a footnote of the body are, and are given to
+			// it here, while it is being read. (Kept by the other shape as
+			// a member of a group is, they were given to the footnote when
+			// that shape ended, after the footnote had, and were lost.)
 			s.flatten(func(b *boxed) {
 				if b.parent != nil {
 					b.parent.after = append(b.parent.after, later{b: b.b})
