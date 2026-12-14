@@ -302,7 +302,9 @@ func Extract(ctx context.Context, src io.Reader, limit int64, maxDepth int) (Res
 			return res, nil
 		}
 	}
-	if err := lex.Err(); err != nil && lex.Read == 0 {
+	// A read that failed is an error wherever in the file it failed, as
+	// the reader of the document has it.
+	if err := lex.Err(); err != nil {
 		return Result{}, err
 	}
 	if !emit() {

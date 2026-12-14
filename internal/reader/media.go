@@ -22,7 +22,17 @@ type shape struct {
 	hidden bool    // fHidden: the shape declares itself hidden
 	hrule  bool    // fHorizRule: the shape is Word's horizontal line
 	images []gofastcore.Block
-	boxed  []boxed // the blocks of its text box (\shptxt), and of shapes in it
+	// boxed holds the blocks of its text box (\shptxt), until the shape
+	// ends. own holds what the shape itself gives (its pictures, its
+	// WordArt text), once it has ended. members are the shapes of a group
+	// that ended in it, each with the number of blocks of boxed that came
+	// before it: a group keeps its members, not copies of their blocks,
+	// and the outermost shape gives them all once (flatten), so that
+	// shapes nested in groups cost no more than their blocks, however
+	// deep.
+	boxed   []boxed
+	own     []boxed
+	members []member
 	// wordArt is the text of a WordArt shape (gtextUNICODE), which draws
 	// its letters as a picture; textBox says the shape has a text box.
 	wordArt    string
@@ -44,6 +54,13 @@ type shape struct {
 type boxed struct {
 	parent *flow
 	b      gofastcore.Block
+}
+
+// member is a shape of a group that has ended: s, which stands before
+// block at of the group's boxed.
+type member struct {
+	at int
+	s  *shape
 }
 
 type spState struct {
@@ -99,7 +116,6 @@ func (r *reader) openShape(g *group) {
 		top := r.top()
 		// The shape's picture comes before the text of its text box
 		// (core's rule for authors 10), as the shape's content reads.
-		out := make([]boxed, 0, len(s.images)+len(s.boxed))
 		own := func(b *gofastcore.Block) {
 			if s.display != 0 {
 				b.SetDisplayWhole(s.display)
@@ -130,39 +146,93 @@ func (r *reader) openShape(g *group) {
 			}
 			own(&b)
 			r.holdBlock(&b)
-			out = append(out, boxed{parent: top.flow, b: b})
+			s.own = append(s.own, boxed{parent: top.flow, b: b})
 		}
+		s.images = nil
 		if !s.textBox {
 			// WordArt: the shape's text, where a text box's would be.
 			for _, b := range r.wordArtBlocks(s.wordArt, s.wordArtBuf, r.groupLoc(at)) {
 				own(&b)
 				r.holdBlock(&b)
-				out = append(out, boxed{parent: top.flow, b: b})
+				s.own = append(s.own, boxed{parent: top.flow, b: b})
 			}
 		}
-		out = append(out, s.boxed...)
 		box := top.flow
-		for i := range out {
-			if s.hidden {
-				displayWhole(&out[i].b, gofastcore.DisplayHidden)
-			}
-			switch {
-			case s.prev != nil && box != nil && box.kind == flowBox && box.shape == s.prev:
-				// A shape in another shape's text box: its blocks are
-				// that text's, after the paragraph the shape stands in.
-				box.after = append(box.after, out[i].b)
-			case s.prev != nil:
-				// A shape in a group: the group may be hidden too.
-				s.prev.boxed = append(s.prev.boxed, out[i])
-			case out[i].parent != nil:
-				out[i].parent.after = append(out[i].parent.after, out[i].b)
-			default:
-				r.add(out[i].b)
-			}
+		switch {
+		case s.prev != nil && box != nil && box.kind == flowBox && box.shape == s.prev:
+			// A shape in another shape's text box: its blocks are
+			// that text's, after the paragraph the shape stands in.
+			s.flatten(func(b *boxed) { box.after = append(box.after, b.b) })
+		case s.prev != nil:
+			// A shape in a group: the group may be hidden too, which is
+			// known where the group ends. The group keeps the shape, and
+			// the outermost shape gives its blocks.
+			s.prev.members = append(s.prev.members, member{at: len(s.prev.boxed), s: s})
+		default:
+			s.flatten(func(b *boxed) {
+				if b.parent != nil {
+					b.parent.after = append(b.parent.after, b.b)
+				} else {
+					r.add(b.b)
+				}
+			})
 		}
 		if altUsed {
 			r.cutBuf(atBody, altCut, s.altBuf)
 		}
+	}
+}
+
+// flatten gives the blocks of shape s, which has ended, and of the
+// shapes of the groups in it, to give, in the order they read: for each
+// shape what it gives itself (own), then the blocks of its text box and
+// its members where they stand among them. A block of a shape that
+// declares itself hidden (fHidden), or that is in a group that does, is
+// hidden whole. Each block is given once and each shape visited once: the
+// work is in proportion to the blocks and the shapes, whatever the depth
+// of the groups, and the walk keeps its own stack, so that depth costs no
+// stack of the program's. The lists are let go as they are given.
+func (s *shape) flatten(give func(*boxed)) {
+	type frame struct {
+		s       *shape
+		hidden  bool // the shape or a group around it declares itself hidden
+		next    int  // the next block of s.boxed
+		member  int  // the next of s.members
+		started bool
+	}
+	one := func(b *boxed, hidden bool) {
+		if hidden {
+			displayWhole(&b.b, gofastcore.DisplayHidden)
+		}
+		give(b)
+	}
+	var first [8]frame
+	stack := append(first[:0], frame{s: s, hidden: s.hidden})
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		if !f.started {
+			f.started = true
+			for i := range f.s.own {
+				one(&f.s.own[i], f.hidden)
+			}
+			f.s.own = nil
+		}
+		to := len(f.s.boxed)
+		if f.member < len(f.s.members) {
+			to = f.s.members[f.member].at
+		}
+		for ; f.next < to; f.next++ {
+			one(&f.s.boxed[f.next], f.hidden)
+		}
+		if f.member < len(f.s.members) {
+			m := f.s.members[f.member].s
+			f.s.members[f.member].s = nil
+			f.member++
+			stack = append(stack, frame{s: m, hidden: f.hidden || m.hidden})
+			continue
+		}
+		f.s.boxed, f.s.members = nil, nil
+		stack = stack[:len(stack)-1]
 	}
 }
 
@@ -796,14 +866,18 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 		name = class
 	}
 	if o.kind == "objlink" || o.kind == "objautlink" || !o.read || len(o.data) == 0 {
-		nameCut()
-		r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, 0), loc)
+		if r.childFits() {
+			nameCut()
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, 0), loc)
+		}
 		return
 	}
 	if o.cut || !r.cfg.Decode.Take(int64(len(o.data))) {
-		nameCut()
-		r.decCut = true
-		r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, o.n), loc)
+		if r.childFits() {
+			nameCut()
+			r.decCut = true
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, o.n), loc)
+		}
 		return
 	}
 	file, fileName, mime, what := r.unwrap(o.data, class, name)
@@ -820,9 +894,16 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 		// own flag: counted, and listed without being read.
 		r.external++
 		r.linkedInFields(false)
-		nameCut()
-		r.addChild(o, r.opts.ExtractChild(r.ctx, name, mime, nil, 0), loc)
+		if r.childFits() {
+			nameCut()
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mime, nil, 0), loc)
+		}
 		return
+	}
+	if !r.childFits() {
+		return
+	}
+	switch what {
 	case objPackaged:
 		// The packaged file's own label names it.
 		if fileName == "" {
@@ -994,6 +1075,25 @@ func sniffMIME(b []byte) string {
 		return "application/x-ole-storage"
 	}
 	return ""
+}
+
+// maxChildren bounds the embedded documents listed, as go-fast-odf,
+// go-fast-msbin and go-fast-pdf bound theirs.
+const maxChildren = 1 << 12
+
+// childFits reports whether one more embedded document may be listed.
+// The objects past maxChildren are neither handed on nor listed, and are
+// counted in limit.exceeded on the document, worded as go-fast-msbin
+// words it: the document's children, the HTML it encapsulates among them
+// (Config.ChildrenBefore), are at most maxChildren. Such an object's
+// \result is read as any other, and its picture names no document
+// (linkObjectPictures).
+func (r *reader) childFits() bool {
+	if r.cfg.ChildrenBefore+len(r.doc.Children) >= maxChildren {
+		r.cutItems(atDoc, "embedded objects past %d were not listed", maxChildren)
+		return false
+	}
+	return true
 }
 
 // addChild adds an embedded document, which stands in the body where its

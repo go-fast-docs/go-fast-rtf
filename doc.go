@@ -55,6 +55,8 @@
 //	                          INCLUDETEXT, INCLUDE, LINK or IMPORT field, a
 //	                          remote template
 //	input.repaired            the file ends before its groups are closed
+//	                          (read as far as it goes), or a date is not a
+//	                          date that can be read (kept as written)
 //	text.tracked_changes      the document has tracked changes
 //	text.unmapped_glyphs      bytes in a code page that is not decoded, or
 //	                          with no character in their code page

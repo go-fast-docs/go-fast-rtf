@@ -298,6 +298,9 @@ type reader struct {
 	// unmapped held maxCodePages of them.
 	unmappedMore int
 	removed      int
+	// puts counts the characters, and the runs of them, put where text is
+	// kept: a field's result that gave none holds no text (symbolField).
+	puts int
 
 	fields           []*field
 	shape            *shape
@@ -318,6 +321,10 @@ type reader struct {
 	// damagedObjects counts the embedded objects whose file could not be
 	// read to its end.
 	damagedObjects int
+	// keptDates counts the notes of comments and tracked deletions whose
+	// date is not a date that can be read, kept as written in their
+	// Attrs["date"] (noteDate, commentDate).
+	keptDates int
 	// dde counts DDE and DDEAUTO fields, activeX ActiveX controls
 	// (\objocx): what asks another program to run; formMacros the form
 	// fields that name a macro to run on entry or exit (\ffentrymcr,
@@ -426,12 +433,14 @@ func (r *reader) run() error {
 		}
 		r.lex.KeepBin = r.keepBin()
 		r.lex.Next(&t)
-		r.tokFrom, r.tokTo = r.cfg.Base+r.lex.Start, r.cfg.Base+r.lex.Read
 		if r.inRun && t.Kind != token.Text && t.Kind != token.Hex {
 			// Text and \'hh escapes are gathered across tokens; any other
-			// token puts the run first.
+			// token puts the run first, while tokTo is still the end of
+			// the run's last token: a tracked deletion ends there
+			// (flow.add).
 			r.putRun()
 		}
+		r.tokFrom, r.tokTo = r.cfg.Base+r.lex.Start, r.cfg.Base+r.lex.Read
 		if t.Kind == token.EOF {
 			break
 		}
@@ -465,12 +474,15 @@ func (r *reader) run() error {
 			r.bin(&t)
 		}
 	}
-	if err := r.lex.Err(); err != nil && r.lex.Read == 0 {
+	// A read that failed is an error wherever in the file it failed: what
+	// was read before it is not the document, and a file that ends early
+	// (below) is another thing, which the reader does not fail on.
+	if err := r.lex.Err(); err != nil {
 		return err
 	}
 	if !r.ended && !r.textCut && !r.stop {
 		depth := len(r.stack) + r.skip
-		r.repaired = fmt.Sprintf("the file ends inside %d groups; it was read as far as it goes", depth)
+		r.repaired = "the file ends inside " + counted(depth, " group", " groups") + "; it was read as far as it goes"
 		r.skip = 0
 		for len(r.stack) > 0 {
 			r.close()
@@ -598,6 +610,9 @@ func (r *reader) close() {
 		}
 		r.fontNamed() // an entry that ends without its ";"
 	}
+	// The slot is cleared: what the group held (its flow, a shape's
+	// blocks through it) is not kept by the stack's store past its end.
+	r.stack[len(r.stack)-1] = group{}
 	r.stack = r.stack[:len(r.stack)-1]
 	if len(r.stack) == 0 {
 		r.body.end()
@@ -612,6 +627,7 @@ func (r *reader) skipGroup() {
 	if !r.firstWord || len(r.stack) <= 1 {
 		return
 	}
+	r.stack[len(r.stack)-1] = group{}
 	r.stack = r.stack[:len(r.stack)-1]
 	r.skip = 1
 }
@@ -926,12 +942,14 @@ func (r *reader) putRun() {
 	r.pend = s[:0]
 	g := r.top()
 	if g.buf != nil {
+		r.puts++
 		g.buf.addRun(s)
 		return
 	}
 	if g.flow == nil || g.dest != dBody || r.cfg.DropBody {
 		return
 	}
+	r.puts++
 	g.flow.addRun(s, g)
 }
 
@@ -1037,12 +1055,14 @@ func (r *reader) put1(c rune) {
 	}
 	g := r.top()
 	if g.buf != nil {
+		r.puts++
 		g.buf.addRune(c)
 		return
 	}
 	if g.flow == nil || g.dest != dBody || r.cfg.DropBody {
 		return
 	}
+	r.puts++
 	g.flow.add(c, g)
 }
 
@@ -1161,6 +1181,9 @@ func (r *reader) finish() {
 	if r.inserted+r.deleted > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextTrackedChanges,
 			trackedMessage(r.inserted, r.deleted))
+	}
+	if r.keptDates > 0 {
+		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, keptDatesMessage(r.keptDates))
 	}
 	if r.removed > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, controlsMessage(r.removed))
@@ -1490,8 +1513,9 @@ func blockCost(b *gofastcore.Block) int {
 // its text on a line of its own, as go-fast-ooxml and go-fast-msbin join
 // consecutive paragraphs of code. Paragraphs with something declared of
 // them stay blocks of their own. The text is built in r.code, so a run of
-// n paragraphs costs time in proportion to its length. It reports
-// whether b was joined (or, at the text limit, dropped).
+// n paragraphs costs time in proportion to its length. The block's
+// location runs from its first paragraph to the end of its last. It
+// reports whether b was joined (or, at the text limit, dropped).
 func (r *reader) joinCode(b *gofastcore.Block, cost int) bool {
 	n := len(r.part.Blocks)
 	if n == 0 || b.Kind != gofastcore.KindCode || b.Display != 0 {
@@ -1516,6 +1540,11 @@ func (r *reader) joinCode(b *gofastcore.Block, cost int) bool {
 	r.code.WriteString(b.Text)
 	last.Text = r.code.String()
 	last.Spans = gofastcore.AppendSpansShifted(last.Spans, b.Spans, at)
+	// The block is traced to all its paragraphs: it runs to the end of
+	// the one joined last.
+	if end := b.Loc.Offset + b.Loc.Length; b.Loc.Length > 0 && last.Loc.Length > 0 && end > last.Loc.Offset+last.Loc.Length {
+		last.Loc.Length = end - last.Loc.Offset
+	}
 	return true
 }
 
@@ -1583,6 +1612,15 @@ func (r *reader) storedPart() {
 	r.cutWarnings(atStore, r.store.Warn)
 	r.store.Finish()
 	r.doc.Parts = append(r.doc.Parts, *r.store)
+}
+
+// keptDatesMessage says that the dates of n notes are kept as written,
+// in the words a date of the metadata is said in (metadata).
+func keptDatesMessage(n int) string {
+	if n == 1 {
+		return `1 date of a comment or of a tracked deletion is not a date that can be read; it is kept as written in the note's Attrs["date"]`
+	}
+	return strconv.Itoa(n) + ` dates of comments or of tracked deletions are not dates that can be read; they are kept as written in the notes' Attrs["date"]`
 }
 
 // controlsMessage says that n control characters were removed.

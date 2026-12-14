@@ -96,7 +96,10 @@ func (e *Extractor) ExtractFile(ctx context.Context, path string, opts *gofastco
 // white space or byte order mark, with "{\rtf". An error wraps one of the
 // gofastcore errors:
 //
-//   - ErrMalformed: the input is not an RTF file.
+//   - ErrMalformed: the input is not an RTF file, or reading it failed
+//     (an error of r other than io.EOF, at any offset; the message gives
+//     it). A file that ends early is read as far as it goes, with
+//     input.repaired.
 //   - ErrLimitExceeded: the input is larger than Limits.MaxInputBytes.
 //   - ErrNoPartsSelected: Options.Parts does not select the body, which is
 //     part 1.

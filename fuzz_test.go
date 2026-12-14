@@ -61,6 +61,17 @@ func FuzzExtract(f *testing.F) {
 			`\pard\ls1 a{\v{\pict{\*\picprop{\sp{\sn wzDescription}{\sv d}}{\sp{\sn gtextUNICODE}{\sv w}}}\pngblip 89}}\par` +
 			`\pard\plain\s1{\pict{\*\picprop{\sp{\sn fHorizRule}{\sv 1}}}\pngblip 89}{\shp{\*\shpinst{\sp{\sn pib}{\sv {\pict\pngblip 89}}}}}{\shp{\*\shpinst{\sp{\sn gtextUNICODE}{\sv w}}}}` +
 			`{\shpgrp{\*\shpinst{\shp{\*\shpinst{\sp{\sn fHorizRule}{\sv 1}}{\shptxt\plain t\par}}}}}\v0{\pict\pngblip 89}\par}`,
+		// A run in a character style as OpenOffice.org writes it, SYMBOL
+		// fields with no text in their result, shapes in nested groups
+		// (one hidden, one with a picture), dates that are not dates, of
+		// \info, of a deletion and of a comment, and code joined.
+		`{\rtf1\ansi{\fonttbl{\f2\fcharset2 Wingdings;}}{\stylesheet{\s1 Preformatted Text;}{\*\cs15\v c;}}` +
+			`{\info{\creatim\yr2024\mo13\dy1}{\revtim\yr2024\mo2\dy31}{\printim\yr0\mo0\dy0}}{\*\revtbl{a;}}` +
+			`\pard a{\*\cs15 b}{\field{\*\fldinst SYMBOL 168 \\f "Wingdings" \\s 12}{\fldrslt\f2}}{\field{\*\fldinst SYMBOL 0x20AC \\u}}` +
+			`{\field{\*\fldinst SYMBOL 33440 \\j}{\fldrslt}}{\deleted\revdttmdel130218624 d\'e9}{\field{\*\fldinst SYMBOL 233}}` +
+			`\chatn{\*\annotation{\*\atndate 130878080}c}\par\pard\s1 x\par\pard\s1 y\par` +
+			`{\shpgrp{\*\shpinst{\sp{\sn pib}{\sv {\pict\pngblip 89}}}{\shp{\shptxt t\par}}{\shpgrp{\*\shpinst{\sp{\sn fHidden}{\sv 1}}` +
+			`{\shp{\*\shpinst{\shptxt u\par}}}\par{\shp\par\shptxt v\par}}}}}{\object}}`,
 	} {
 		f.Add([]byte(s), uint16(0))
 	}

@@ -543,7 +543,7 @@ func (l *Lexer) readBin(out *Token) {
 // given: it would be allocated for nothing.
 var names = []string{
 	"ALPHA", "HYPERLINK", "IHDR", "INCLUDEPICTURE", "LINK", "Package",
-	"ROMAN", "Symbol", "TC", "Webdings", "Wingdings", "XE", "aftncn",
+	"ROMAN", "SYMBOL", "Symbol", "TC", "Webdings", "Wingdings", "XE", "aftncn",
 	"aftnnalc", "aftnnar", "aftnnauc", "aftnnrlc", "aftnnruc", "aftnsep",
 	"aftnsepc", "alc", "alpha", "annotation", "ansi", "ansicpg", "arabic",
 	"atnauthor", "atndate", "atnid", "attribute", "auc", "author", "b",

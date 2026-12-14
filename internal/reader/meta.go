@@ -2,13 +2,16 @@ package reader
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/fieldcode"
 	"github.com/go-fast-docs/go-fast-core/langid"
+	"github.com/go-fast-docs/go-fast-core/symbol"
 )
 
 // displayOf returns what the file declares about the display of text with
@@ -35,26 +38,62 @@ func (r *reader) revAuthor(i int32) string {
 }
 
 // dttm turns a date in the packed DTTM form RTF uses for revisions and
-// comments into ISO 8601.
-func dttm(v int32) string {
+// comments into ISO 8601, as go-fast-msbin reads Word's. Zero is no date:
+// "" and ok. A value that is not a date (a month 0 or 13, a day its month
+// does not have, an hour past 23) gives "" and not ok: it is not made
+// into another date.
+func dttm(v int32) (iso string, ok bool) {
 	if v == 0 {
-		return ""
+		return "", true
 	}
 	u := uint32(v)
-	minute, hour, day := u&0x3F, (u>>6)&0x1F, (u>>11)&0x1F
-	month, year := (u>>16)&0xF, 1900+(u>>20)&0x1FF
-	if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 {
-		return ""
+	minute, hour, day := int(u&0x3F), int((u>>6)&0x1F), int((u>>11)&0x1F)
+	month, year := int((u>>16)&0xF), 1900+int((u>>20)&0x1FF)
+	if !validDate(year, month, day) || hour > 23 || minute > 59 {
+		return "", false
 	}
-	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00", year, month, day, hour, minute)
+	return fmt.Sprintf("%04d-%02d-%02dT%02d:%02d:00", year, month, day, hour, minute), true
 }
 
-func parseInt(s string) int32 {
-	n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
-	if err != nil {
-		return 0
+// validDate reports whether the calendar has the day: a month of 1 to 12
+// and a day that month has in that year.
+func validDate(year, month, day int) bool {
+	if month < 1 || month > 12 || day < 1 || day > 31 {
+		return false
 	}
-	return int32(n)
+	t := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	return t.Day() == day && int(t.Month()) == month
+}
+
+// noteDate reads the packed date of a tracked deletion (\revdttmdel) for
+// its note's Attrs["date"]. One that is not a date is kept as written,
+// the number in decimal, and kept says so: it is counted where the note
+// is given (reader.keptDates).
+func noteDate(v int32) (date string, kept bool) {
+	iso, ok := dttm(v)
+	if !ok {
+		return strconv.Itoa(int(v)), true
+	}
+	return iso, false
+}
+
+// commentDate reads the date of a comment (\atndate), a packed date
+// written in decimal, as noteDate reads a deletion's: text that is not a
+// number of 32 bits, or whose number is not a date, is kept as written.
+func commentDate(text string) (date string, kept bool) {
+	text = cleanText(text)
+	if text == "" {
+		return "", false
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || n < math.MinInt32 || n > math.MaxUint32 {
+		return text, true
+	}
+	iso, ok := dttm(int32(uint32(n)))
+	if !ok {
+		return text, true
+	}
+	return iso, false
 }
 
 // formatNumber writes a note number in the document's numbering format.
@@ -97,9 +136,31 @@ func roman(n int) string {
 
 // Metadata.
 
-type dateBuf struct{ yr, mo, dy, hr, min, sec int32 }
+// dateBuf is a date of \info being read: the numbers of its control
+// words, and the words as written.
+type dateBuf struct {
+	yr, mo, dy, hr, min, sec int32
+	// raw holds the date as written: its control words (\yr, \mo, \dy,
+	// \hr, \min, \sec) in the order of the file, each with its number as
+	// the lexer reads it, "\yr2024\mo13\dy1". It is what a date that
+	// cannot be read is kept as. store is its first store, which the
+	// words of a date fit in.
+	raw   strbuf
+	store [64]byte
+}
 
-func (d *dateBuf) set(name string, v int32) {
+// newDate is a date to read the control words of.
+func newDate() *dateBuf {
+	d := &dateBuf{}
+	d.raw = strbuf{b: d.store[:0], limit: maxDateWords}
+	return d
+}
+
+// maxDateWords bounds a date of \info as written (dateBuf.raw); the six
+// words of a date take 60 bytes at most.
+const maxDateWords = 256
+
+func (d *dateBuf) set(name string, v int32, has bool) {
 	switch name {
 	case "yr":
 		d.yr = v
@@ -113,15 +174,39 @@ func (d *dateBuf) set(name string, v int32) {
 		d.min = v
 	case "sec":
 		d.sec = v
+	default:
+		return
 	}
+	var store [48]byte
+	word := append(append(store[:0], '\\'), name...)
+	if has {
+		word = strconv.AppendInt(word, int64(v), 10)
+	}
+	d.raw.addRun(word)
 }
 
-func (d *dateBuf) time() (time.Time, bool) {
-	if d == nil || d.yr < 1 || d.yr > 9999 || d.mo < 1 || d.mo > 12 || d.dy < 1 || d.dy > 31 ||
-		d.hr < 0 || d.hr > 23 || d.min < 0 || d.min > 59 || d.sec < 0 || d.sec > 59 {
-		return time.Time{}, false
+// What a date of \info is.
+const (
+	dateNone    = iota // not written, or all zero
+	dateRead           // a date
+	dateWritten        // written, and not a date that can be read
+)
+
+// time reads the date. A date whose numbers are all zero is no date, as
+// Word writes \printim for a document never printed and as
+// go-fast-msbin reads a FILETIME of zero: dateNone, and nothing is said.
+// Any other that the calendar does not have (a month 13, a 31 February: it
+// is not rolled over into March) or with a time of day there is not is
+// dateWritten: it is kept as written (raw) and said.
+func (d *dateBuf) time() (time.Time, int) {
+	if d == nil || d.yr == 0 && d.mo == 0 && d.dy == 0 && d.hr == 0 && d.min == 0 && d.sec == 0 {
+		return time.Time{}, dateNone
 	}
-	return time.Date(int(d.yr), time.Month(d.mo), int(d.dy), int(d.hr), int(d.min), int(d.sec), 0, time.UTC), true
+	if d.yr < 1 || d.yr > 9999 || !validDate(int(d.yr), int(d.mo), int(d.dy)) ||
+		d.hr < 0 || d.hr > 23 || d.min < 0 || d.min > 59 || d.sec < 0 || d.sec > 59 {
+		return time.Time{}, dateWritten
+	}
+	return time.Date(int(d.yr), time.Month(d.mo), int(d.dy), int(d.hr), int(d.min), int(d.sec), 0, time.UTC), dateRead
 }
 
 func (r *reader) infoBuf(name string) *strbuf {
@@ -150,12 +235,6 @@ func (r *reader) metadata() {
 	if k := get("keywords"); k != "" {
 		m.Keywords = []string{k}
 	}
-	if t, ok := r.dates["creatim"].time(); ok {
-		m.Created = t
-	}
-	if t, ok := r.dates["revtim"].time(); ok {
-		m.Modified = t
-	}
 	if lang, ok := langid.Tag(uint32(r.lang)); ok {
 		m.Language = lang
 	}
@@ -165,9 +244,29 @@ func (r *reader) metadata() {
 			extra[k] = v
 		}
 	}
-	for k, name := range map[string]string{"printim": "printed", "buptim": "backed_up"} {
-		if t, ok := r.dates[k].time(); ok {
-			extra[name] = t.Format("2006-01-02T15:04:05")
+	// The dates, in a fixed order. One that is not a date that can be
+	// read fills nothing: it is kept as written under its control word,
+	// and said in the words go-fast-ooxml, go-fast-odf and go-fast-pdf say
+	// it in.
+	for _, word := range [...]string{"creatim", "revtim", "printim", "buptim"} {
+		d := r.dates[word]
+		switch t, what := d.time(); what {
+		case dateRead:
+			switch word {
+			case "creatim":
+				m.Created = t
+			case "revtim":
+				m.Modified = t
+			case "printim":
+				extra["printed"] = t.Format("2006-01-02T15:04:05")
+			case "buptim":
+				extra["backed_up"] = t.Format("2006-01-02T15:04:05")
+			}
+		case dateWritten:
+			extra[word] = d.raw.String()
+			r.cutBuf(atDoc, "dates of \\info kept as written are cut at", &d.raw)
+			r.doc.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired,
+				fmt.Sprintf("%s is not a date that can be read; it is kept as written in Metadata.Extra[%q]", "the \\"+word+" of the document information", word))
 		}
 	}
 	if r.generator != nil {
@@ -199,6 +298,10 @@ type field struct {
 	pictured bool // its result holds a picture linked to a file (pibFlags)
 	parent   *field
 	form     *formField // the form field its instruction holds (\*\formfield)
+	// resultText counts the characters its result gave (reader.puts): a
+	// SYMBOL field whose result gave none gives its character itself
+	// (symbolField).
+	resultText int
 }
 
 // linkHref is where what is being read links to when it is in the result
@@ -249,6 +352,9 @@ func (r *reader) openField(g *group) {
 		}
 		top := r.top()
 		noted := false
+		if !nested && f.resultText == 0 && fieldcode.Type(code) == "SYMBOL" {
+			r.symbolField(top, code, at)
+		}
 		if code != "" {
 			// Every field is counted by its own instruction, a field
 			// nested in another's instruction too, as go-fast-msbin and
@@ -284,6 +390,127 @@ func (r *reader) openField(g *group) {
 			}
 		}
 	}
+}
+
+// symbolField puts the character of a SYMBOL field whose result holds no
+// text in the text where the field stands: Word writes such a field with
+// an empty result ({\field{\*\fldinst SYMBOL 168 \\f "Wingdings" \\s 12}
+// {\fldrslt\f10\fs24}}), so the character is in the instruction alone.
+// g is the field's group, whose character properties are those of the
+// field's place: the character takes its formatting, its display reasons
+// and its link from them, as a character typed there would, and a
+// paragraph it begins begins at the field's group (at).
+func (r *reader) symbolField(g *group, code string, at int64) {
+	text, cp, missed, ok := r.symbolFieldText(code)
+	if !ok {
+		return
+	}
+	if f := g.flow; f != nil && g.buf == nil && g.dest == dBody && !r.cfg.DropBody && !g.c.deleted && !f.hasFrom {
+		f.from, f.hasFrom = at, true
+	}
+	for range missed {
+		r.miss(cp)
+	}
+	for _, c := range text {
+		r.put(c)
+	}
+}
+
+// symbolFieldText reads the instruction of a SYMBOL field ([ECMA-376]
+// part 1, 17.16.5, SYMBOL): the character's code, in decimal or in hexadecimal
+// after "0x", and its switches. It gives the character the field shows:
+//
+//   - with \f naming a font core's symbol knows (Symbol, Wingdings,
+//     Wingdings 2, Wingdings 3, Webdings), the character the font draws
+//     for the code, a code of 0x20 to 0xFF or of 0xF020 to 0xF0FF by its
+//     low byte (symbol.Code), as text typed in the font is read; a code
+//     the font gives no character for is U+FFFD, counted in
+//     text.unmapped_glyphs;
+//   - else with \u, the Unicode character of that code point;
+//   - else with \j, the character the code is in code page 932
+//     (Shift-JIS), one byte or two;
+//   - else (\a, or no switch), the character the code, a byte, is in the
+//     document's code page.
+//
+// \h (the line's height) and \s (the size) say nothing of the character.
+// ok is false where the instruction gives no character: no code that can
+// be read, or one that is not a byte where a byte is asked for. missed
+// characters of text are U+FFFD, to be counted in code page cp (miss).
+func (r *reader) symbolFieldText(code string) (text string, cp, missed int, ok bool) {
+	words := fieldWords(code)
+	var (
+		font                    string
+		num                     int64 = -1
+		unicode, ansi, shiftJIS bool
+	)
+	for i := 1; i < len(words); i++ {
+		w := words[i]
+		if len(w) == 2 && w[0] == '\\' {
+			switch w[1] | 0x20 {
+			case 'f':
+				if i+1 < len(words) {
+					font = words[i+1]
+					i++
+				}
+			case 's':
+				i++
+			case 'u':
+				unicode = true
+			case 'a':
+				ansi = true
+			case 'j':
+				shiftJIS = true
+			}
+			continue
+		}
+		if num < 0 {
+			base, digits := 10, w
+			if len(w) > 2 && w[0] == '0' && w[1]|0x20 == 'x' {
+				base, digits = 16, w[2:]
+			}
+			n, err := strconv.ParseUint(digits, base, 32)
+			if err != nil {
+				return "", 0, 0, false
+			}
+			num = int64(n)
+		}
+	}
+	if num < 0 {
+		return "", 0, 0, false
+	}
+	if sym := symbol.ByName(font); sym != symbol.None && num <= 0xFFFF {
+		if b, isCode := symbol.Code(rune(num)); isCode {
+			if c, mapped := sym.Rune(b); mapped {
+				return string(c), 0, 0, true
+			}
+			return string(rune(unmapped)), charset.Symbol, 1, true
+		}
+	}
+	switch {
+	case unicode:
+		switch {
+		case num >= 0xD800 && num < 0xE000:
+			return string(rune(unmapped)), -1, 1, true // half of a pair alone, as \uN gives it
+		case num > 0x10FFFF:
+			return string(rune(unmapped)), 0, 0, true
+		}
+		return string(rune(num)), 0, 0, true
+	case shiftJIS && !ansi:
+		cp = 932
+	default:
+		cp = r.ansicpg
+	}
+	var raw []byte
+	switch {
+	case num <= 0xFF:
+		raw = []byte{byte(num)}
+	case cp == 932 && num <= 0xFFFF:
+		raw = []byte{byte(num >> 8), byte(num)}
+	default:
+		return "", 0, 0, false
+	}
+	text, missed = charset.DecodeCodePage(cp, raw)
+	return text, cp, missed, true
 }
 
 // fieldNote makes the note of a field instruction or an index or

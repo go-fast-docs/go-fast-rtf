@@ -24,6 +24,10 @@ var knownStar = map[string]bool{
 	"formfield": true, "ffname": true, "ffl": true, "ffentrymcr": true, "ffexitmcr": true,
 	"do": true, // a drawing object: its \dptxbxtext is read
 	"hl": true, // a hyperlink of a shape's property (pihlShape)
+	// A run in a character style, as OpenOffice.org writes it in the body
+	// ({\*\cs15\b text}): the group is read as \csN reads without the
+	// star, the style applied and its text the paragraph's.
+	"cs": true,
 }
 
 // unreadStar names the skipped destinations that hold content a reader
@@ -135,7 +139,7 @@ func (r *reader) word(t *token.Token) {
 		return
 	case dDate:
 		if r.date != nil {
-			r.date.set(name, v)
+			r.date.set(name, v, has)
 		}
 		return
 	case dPict:
@@ -150,7 +154,7 @@ func (r *reader) word(t *token.Token) {
 		switch name {
 		case "creatim", "revtim", "printim", "buptim":
 			g.dest = dDate
-			r.date = &dateBuf{}
+			r.date = newDate()
 			r.dates[name] = r.date
 			return
 		}
@@ -397,7 +401,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.kind == flowNote {
-				f.date = dttm(parseInt(b.String()))
+				f.date, f.dateKept = commentDate(b.String())
 				r.cutBuf(atBody, "comment dates (\\atndate) are cut at", b)
 			}
 		}
@@ -445,7 +449,11 @@ func (r *reader) word(t *token.Token) {
 		if n := len(r.fields); n > 0 {
 			fl := r.fields[n-1]
 			fl.inResult = true
-			g.onClose = func() { fl.inResult = false }
+			before := r.puts
+			g.onClose = func() {
+				fl.inResult = false
+				fl.resultText += r.puts - before
+			}
 			if fl.inInstr {
 				g.buf = newBuf(0)
 			} else if r.opts.Spans && fl.href != "" {
@@ -973,6 +981,9 @@ func (r *reader) endNote(f *flow, parent *flow) {
 			}
 			if f.date != "" {
 				b.Attrs[gofastcore.AttrDate] = f.date
+				if f.dateKept {
+					r.keptDates++
+				}
 			}
 		} else {
 			b.Kind = gofastcore.KindFootnote

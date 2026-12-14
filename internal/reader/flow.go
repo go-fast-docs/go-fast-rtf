@@ -60,6 +60,12 @@ type flow struct {
 	delLost   int64 // bytes of deleted text past maxDeletion
 	delAuthor string
 	delDate   string
+	// delFrom is where the token of the deletion's first character begins
+	// in the file, and delTo where the token of its last ends.
+	delFrom, delTo int64
+	// delDateKept says delDate is not a date that can be read, kept as
+	// written (noteDate); dateKept says so of date.
+	delDateKept, dateKept bool
 
 	after  []gofastcore.Block
 	tables []*table
@@ -86,8 +92,11 @@ func (f *flow) add(c rune, g *group) {
 	f.lastP.lang = g.c.lang
 	if g.c.deleted {
 		if len(f.del) == 0 {
-			f.delAuthor, f.delDate = r.revAuthor(g.c.revDel), dttm(g.c.dttmDel)
+			f.delFrom = r.tokFrom
+			f.delAuthor = r.revAuthor(g.c.revDel)
+			f.delDate, f.delDateKept = noteDate(g.c.dttmDel)
 		}
+		f.delTo = r.tokTo
 		// As strbuf.addRune: the text is cut at the first rune that does
 		// not fit.
 		if n := runeBytes(c); f.delFull || len(f.del)+n > maxDeletion {
@@ -236,8 +245,14 @@ func (f *flow) flushDel() {
 	}
 	if f.delDate != "" {
 		attrs[gofastcore.AttrDate] = f.delDate
+		if f.delDateKept {
+			f.r.keptDates++
+		}
 	}
-	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: attrs}
+	// Its location is the deleted run: from the token of its first
+	// character to the end of the token of its last.
+	b := gofastcore.Block{Kind: gofastcore.KindNote, Text: text, Attrs: attrs,
+		Loc: gofastcore.Location{Offset: f.delFrom, Length: max(f.delTo-f.delFrom, 1)}}
 	f.r.holdBlock(&b)
 	f.after = append(f.after, b)
 }
