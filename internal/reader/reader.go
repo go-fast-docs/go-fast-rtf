@@ -433,12 +433,14 @@ func (r *reader) run() error {
 		}
 		r.lex.KeepBin = r.keepBin()
 		r.lex.Next(&t)
-		r.tokFrom, r.tokTo = r.cfg.Base+r.lex.Start, r.cfg.Base+r.lex.Read
 		if r.inRun && t.Kind != token.Text && t.Kind != token.Hex {
 			// Text and \'hh escapes are gathered across tokens; any other
-			// token puts the run first.
+			// token puts the run first, while tokTo is still the end of
+			// the run's last token: a tracked deletion ends there
+			// (flow.add).
 			r.putRun()
 		}
+		r.tokFrom, r.tokTo = r.cfg.Base+r.lex.Start, r.cfg.Base+r.lex.Read
 		if t.Kind == token.EOF {
 			break
 		}

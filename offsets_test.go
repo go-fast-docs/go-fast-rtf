@@ -151,3 +151,37 @@ func TestOffsetsJoinedCode(t *testing.T) {
 		}
 	}
 }
+
+// The note of a tracked deletion records its location: the deleted run,
+// from the token of its first character to the end of the token of its
+// last, whatever groups and escapes it is written in. It recorded none.
+func TestOffsetsDeletion(t *testing.T) {
+	src := "{\\rtf1\\ansi{\\*\\revtbl{Unknown;}{Alice;}}\r\n" +
+		"\\pard Keep {\\deleted\\revauthdel1 gone }this, {\\deleted\\revauthdel1 caf\\'e9 and} {\\deleted\\b more}\r\nstays.\\par\r\n" +
+		"\\pard {\\deleted first of all }then text.\\par}"
+	doc := extract(t, src, nil)
+	at := func(s string) int64 { return int64(strings.Index(src, s)) }
+	want := map[string]gofastcore.Location{
+		"gone":          {Offset: at("gone "), Length: int64(len("gone "))},
+		"caf\u00e9 and": {Offset: at("caf"), Length: int64(len("caf\\'e9 and"))},
+		"more":          {Offset: at("more"), Length: int64(len("more"))},
+		"first of all":  {Offset: at("first of all "), Length: int64(len("first of all "))},
+	}
+	for _, b := range blocks(doc) {
+		if b.Kind != gofastcore.KindNote {
+			continue
+		}
+		w, ok := want[b.Text]
+		if !ok {
+			t.Errorf("note %q not expected", b.Text)
+			continue
+		}
+		if b.Loc != w {
+			t.Errorf("%q: %+v, want %+v (%q)", b.Text, b.Loc, w, src[w.Offset:w.Offset+w.Length])
+		}
+		delete(want, b.Text)
+	}
+	if len(want) > 0 {
+		t.Errorf("notes missing: %v", want)
+	}
+}
