@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/limittest"
 )
 
 // TestTableCutAtBudget checks that a table larger than the text budget is
@@ -107,7 +108,8 @@ var furnitureCutInput = `{\rtf1\ansi{\footer \pard Page foot\par}{\headerl \pard
 // read: a code point from U+0080 to U+009F is two bytes read, and the
 // euro sign or U+FFFD written for it is three. Under every budget, what
 // the blocks of the document cost (BlockCost and the bytes of a block's
-// text and label, CellCost and the bytes of a cell) is within the budget:
+// text and label, and for a table RowCost for each row and CellCost and
+// the bytes of each cell: limittest.TableCost) is within the budget:
 // the text of paragraphs, of cells, of labels, of the notes of tracked
 // deletions and of stored text, all of it such code points.
 func TestTextBudgetCountsTextAsWritten(t *testing.T) {
@@ -125,11 +127,7 @@ func TestTextBudgetCountsTextAsWritten(t *testing.T) {
 			for _, b := range p.Blocks {
 				n += gofastcore.BlockCost + len(b.Text) + len(b.Marker)
 				if b.Table != nil {
-					for _, row := range b.Table.Rows {
-						for _, cell := range row {
-							n += gofastcore.CellCost + len(cell)
-						}
-					}
+					n += int(limittest.TableCost(b.Table)) - gofastcore.BlockCost
 				}
 			}
 		}

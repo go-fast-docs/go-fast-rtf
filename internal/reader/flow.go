@@ -658,7 +658,7 @@ func (f *flow) emitLater(list []later) {
 		switch {
 		case l.s == nil:
 			f.emit(l.b)
-		case f.keeper() != nil && (l.s.cost == 0 || f.r.hold(l.s.cost)):
+		case f.keeper() != nil && (l.s.cost == 0 || f.r.hold(int64(l.s.cost))):
 			k := f.keeper()
 			k.cost += l.s.cost
 			k.members = append(k.members, member{at: len(k.boxed), s: l.s, boxed: true, parent: f.parent})
@@ -848,6 +848,11 @@ type table struct {
 	rowFrom, rowTo int64
 	rowHas         bool
 	rowLocs        []gofastcore.Location
+	// cols is the number of cells of the widest row kept, cells that of
+	// the cells of the rows kept, and fill that of the empty cells that
+	// make the rows a grid of cols columns, whose cost is held (endRow).
+	cols        int
+	cells, fill int64
 }
 
 // place widens the table's place and its row's to [from, to).
@@ -908,15 +913,35 @@ func (f *flow) endRow(level int) {
 		f.r.cutItems(atBody, "table rows past %d in one table were not read", maxRows)
 		return
 	}
-	cost := 0
+	// What the row takes of the text budget by go-fast-core's rule, as
+	// blockCost counts it when the table is added: RowCost, CellCost and
+	// its text for each cell, and DetailCost and the address for a cell
+	// that has a link, which is its detail. The outermost table is given
+	// as a grid (table.block): every row has as many cells as the widest,
+	// and the empty cells that fill it are cells of the table, which cost
+	// CellCost each. They are held here, where a row makes them: a row
+	// wider than those before it for each of them, a narrower one for
+	// itself, so that one wide row and many narrow ones hold what the
+	// grid of them takes before it is made.
+	cost := int64(gofastcore.RowCost)
 	for _, c := range t.cur {
-		cost += gofastcore.CellCost + len(c.text) + len(c.href)
+		cost += int64(gofastcore.CellCost + len(c.text))
+		if c.href != "" {
+			cost += int64(gofastcore.DetailCost + len(c.href))
+		}
+	}
+	cols, fill := t.cols, int64(0)
+	if level == 1 {
+		cols = max(cols, len(t.cur))
+		fill = int64(cols)*int64(len(t.rows)+1) - t.cells - int64(len(t.cur))
+		cost += (fill - t.fill) * gofastcore.CellCost
 	}
 	if !f.r.hold(cost) {
 		// The rows before this one are kept; reading ends here.
 		t.cur = t.cur[:0]
 		return
 	}
+	t.cols, t.fill, t.cells = cols, fill, t.cells+int64(len(t.cur))
 	def := f.def(level)
 	ri := len(t.rows)
 	row := make([]string, len(t.cur))

@@ -372,7 +372,7 @@ type reader struct {
 	// held is the cost of the blocks and table rows read but not yet
 	// added, since the last paragraph of the body ended; stop is set when
 	// it would not fit the text budget, and reading ends there.
-	held      int
+	held      int64
 	stop      bool
 	depthCut  bool
 	repaired  string
@@ -1423,9 +1423,10 @@ func (r *reader) cutWarnings(at uint8, warn func(gofastcore.Severity, string, st
 // hold counts the cost of a block or table row that is kept until its
 // paragraph or table ends, and reports whether it fits what is left of the
 // text budget. When it does not, reading stops: what is held is added as
-// far as the budget goes.
-func (r *reader) hold(cost int) bool {
-	if int64(r.held+cost+gofastcore.BlockCost) > r.cfg.Text.Left() {
+// far as the budget goes, but for what a footnote, a comment or a text
+// box that is open there holds, which is not finished and is not given.
+func (r *reader) hold(cost int64) bool {
+	if left := r.cfg.Text.Left(); cost > left || r.held+cost+gofastcore.BlockCost > left {
 		r.stop = true
 		return false
 	}
@@ -1434,11 +1435,17 @@ func (r *reader) hold(cost int) bool {
 }
 
 // holdBlock is hold for a block.
-func (r *reader) holdBlock(b *gofastcore.Block) bool { return r.hold(heldCost(b)) }
+func (r *reader) holdBlock(b *gofastcore.Block) bool { return r.hold(int64(heldCost(b))) }
 
-// heldCost is the cost holdBlock counts for a block.
+// heldCost is the cost holdBlock counts for a block: what the block
+// takes from the text budget when it is added (blockCost), but for the
+// rows of a table, which are held one by one where each ends, in every
+// flow (endRow), and are not counted a second time here.
 func heldCost(b *gofastcore.Block) int {
 	cost := gofastcore.BlockCost + len(b.Text) + len(b.Marker)
+	for _, s := range b.Spans {
+		cost += len(s.Href)
+	}
 	if b.Image != nil {
 		cost += len(b.Image.Href)
 	}
@@ -1537,23 +1544,22 @@ func (r *reader) placeFurniture() {
 	r.part.Blocks = append(slices.Insert(r.part.Blocks, 0, r.headers...), r.footers...)
 }
 
-// blockCost is what a block takes from the text budget.
+// blockCost is what a block takes from the text budget, by go-fast-core's
+// rule: BlockCost and its text, and for a table RowCost for each row,
+// CellCost and its text for each cell, and DetailCost and the address for
+// each cell that has a detail, its link. The addresses of links count as
+// text does.
 func blockCost(b *gofastcore.Block) int {
-	cost := gofastcore.BlockCost + len(b.Text) + len(b.Marker)
-	for _, s := range b.Spans {
-		cost += len(s.Href)
-	}
-	if b.Image != nil {
-		cost += len(b.Image.Href) // a link target, as a span's
-	}
+	cost := heldCost(b)
 	if t := b.Table; t != nil {
 		for _, row := range t.Rows {
+			cost += gofastcore.RowCost
 			for _, c := range row {
 				cost += gofastcore.CellCost + len(c)
 			}
 		}
 		for _, c := range t.Cells {
-			cost += len(c.Href)
+			cost += gofastcore.DetailCost + len(c.Href)
 		}
 	}
 	return cost
