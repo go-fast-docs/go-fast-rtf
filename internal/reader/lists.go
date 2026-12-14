@@ -8,7 +8,6 @@ import (
 	"github.com/go-fast-docs/go-fast-core/langid"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/symbol"
-	"github.com/go-fast-docs/go-fast-rtf/internal/nfc"
 )
 
 // The definitions of lists: the list table (\listtable), each \list with
@@ -106,7 +105,7 @@ func (r *reader) listWord(g *group, name string, v int32, has bool) {
 		}
 	case "levelnfc", "levelnfcn":
 		if lv := r.curLevel; lv != nil {
-			lv.Format = nfc.Format(v)
+			lv.Format = numbering.FormatOfCode(int(v))
 		}
 	case "levelstartat":
 		if lv := r.curLevel; lv != nil {

@@ -335,7 +335,7 @@ type reader struct {
 	atnAuthorCut, atnIDCut *strbuf
 	ftnNum, endNum         int
 	// ftnFmt and endFmt are the number formats of footnotes and of
-	// endnotes, by the names go-fast-core's numbering takes (nfc.Format).
+	// endnotes, by the names go-fast-core's numbering takes (numbering.FormatOfCode).
 	ftnFmt, endFmt string
 	// unknownFormats counts the numbers of labels given (of list items
 	// and of notes) that were written in decimal because the numbering
