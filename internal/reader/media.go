@@ -866,14 +866,18 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 		name = class
 	}
 	if o.kind == "objlink" || o.kind == "objautlink" || !o.read || len(o.data) == 0 {
-		nameCut()
-		r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, 0), loc)
+		if r.childFits() {
+			nameCut()
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, 0), loc)
+		}
 		return
 	}
 	if o.cut || !r.cfg.Decode.Take(int64(len(o.data))) {
-		nameCut()
-		r.decCut = true
-		r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, o.n), loc)
+		if r.childFits() {
+			nameCut()
+			r.decCut = true
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, o.n), loc)
+		}
 		return
 	}
 	file, fileName, mime, what := r.unwrap(o.data, class, name)
@@ -890,9 +894,16 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 		// own flag: counted, and listed without being read.
 		r.external++
 		r.linkedInFields(false)
-		nameCut()
-		r.addChild(o, r.opts.ExtractChild(r.ctx, name, mime, nil, 0), loc)
+		if r.childFits() {
+			nameCut()
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mime, nil, 0), loc)
+		}
 		return
+	}
+	if !r.childFits() {
+		return
+	}
+	switch what {
 	case objPackaged:
 		// The packaged file's own label names it.
 		if fileName == "" {
@@ -1064,6 +1075,25 @@ func sniffMIME(b []byte) string {
 		return "application/x-ole-storage"
 	}
 	return ""
+}
+
+// maxChildren bounds the embedded documents listed, as go-fast-odf,
+// go-fast-msbin and go-fast-pdf bound theirs.
+const maxChildren = 1 << 12
+
+// childFits reports whether one more embedded document may be listed.
+// The objects past maxChildren are neither handed on nor listed, and are
+// counted in limit.exceeded on the document, worded as go-fast-msbin
+// words it: the document's children, the HTML it encapsulates among them
+// (Config.ChildrenBefore), are at most maxChildren. Such an object's
+// \result is read as any other, and its picture names no document
+// (linkObjectPictures).
+func (r *reader) childFits() bool {
+	if r.cfg.ChildrenBefore+len(r.doc.Children) >= maxChildren {
+		r.cutItems(atDoc, "embedded objects past %d were not listed", maxChildren)
+		return false
+	}
+	return true
 }
 
 // addChild adds an embedded document, which stands in the body where its

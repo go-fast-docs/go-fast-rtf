@@ -221,7 +221,13 @@ deletion 1 MiB, a comment author 1 KiB, a form field's name, choice or macro nam
 list marker 256 bytes, an embedded object's name 1 KiB and class 256
 bytes, a packaged file's label (which names the child) 4 KiB, a comment
 date (`\atndate`) 32 bytes, a revision author 512 bytes; 16,384 document variables, as many
-custom properties and as many revision authors are kept, 65,536 fonts,
+custom properties and as many revision authors are kept, 4,096 embedded
+documents are listed (the objects past them are neither handed to
+`Options.Child` nor listed, as go-fast-odf, go-fast-msbin and go-fast-pdf
+bound theirs: "embedded objects past 4096 were not listed", with their
+number; such an object's `\result` is still read, and its picture carries
+no `child`; the HTML a `\fromhtml1` document encapsulates is one of the
+4,096), 65,536 fonts,
 paragraph styles, character styles, lists and list overrides each, and
 1,024 choices of one form field; fields nest at most 256 deep; the text after
 the document's end holds 1 MiB; a table has at most 1,048,576 rows, and a
@@ -231,7 +237,8 @@ content gives one `limit.exceeded` warning (severity `error`) for each
 bound, saying how many items it cut or left out and, for text, how many
 bytes: on the body for what goes to the body, on the stored part for
 stored data (on the document when there is no stored part), and on the
-document for metadata and the names of embedded objects. Without
+document for metadata, the names of embedded objects and the objects
+not listed. Without
 `ImagesData`, at most 64 KiB of a picture is decoded, to read its size.
 
 Other bounds apply to data that is only used inside the library, never
