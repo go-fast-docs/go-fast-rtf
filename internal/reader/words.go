@@ -24,6 +24,10 @@ var knownStar = map[string]bool{
 	"formfield": true, "ffname": true, "ffl": true, "ffentrymcr": true, "ffexitmcr": true,
 	"do": true, // a drawing object: its \dptxbxtext is read
 	"hl": true, // a hyperlink of a shape's property (pihlShape)
+	// A run in a character style, as OpenOffice.org writes it in the body
+	// ({\*\cs15\b text}): the group is read as \csN reads without the
+	// star, the style applied and its text the paragraph's.
+	"cs": true,
 }
 
 // unreadStar names the skipped destinations that hold content a reader
