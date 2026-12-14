@@ -32,6 +32,8 @@ type shape struct {
 	// (flatten), so that shapes nested in groups or in text boxes cost no
 	// more than their blocks, however deep. cost is what holding the
 	// blocks the shape gives costs, its members' with its own (heldCost).
+	// A text box of no shape has a shape that is nothing but this, to keep
+	// its blocks and what ended in it (flow.keeper).
 	boxed   []boxed
 	own     []boxed
 	members []member
@@ -51,6 +53,11 @@ type shape struct {
 	// gives carries it (openShape); the text of its text box goes by its
 	// own character properties.
 	display gofastcore.Display
+	// flow is the flow the shape stands in, where \shp or \shpgrp is: a
+	// shape of a group stands in the flow its group stands in, and a shape
+	// with a flow of its own around it (a footnote, a comment, a header)
+	// inside another shape does not, and is no member of that shape.
+	flow *flow
 }
 
 // boxed is a block of a shape's text box and the flow it goes to.
@@ -71,8 +78,9 @@ type member struct {
 }
 
 // later is what waits in a flow for the paragraph being read, or its
-// table, to end: a block, or a shape that ended in the flow (s), whose
-// blocks stand where the shape does (flow.emitLater).
+// table, to end: a block, or a shape that ended in the flow, or the
+// keeper of a text box of no shape that stands in it (s), whose blocks
+// stand where the shape does (flow.emitLater, flow.keeper).
 type later struct {
 	b gofastcore.Block
 	s *shape
@@ -118,7 +126,7 @@ func (r *reader) openShape(g *group) {
 	// box (\shptxt) is text of its own, with its own character properties:
 	// they are the anchor's until the box changes them (\plain, \v0), so
 	// it is hidden with the shape unless it says otherwise.
-	s := &shape{prev: r.shape, display: displayOf(&g.c)}
+	s := &shape{prev: r.shape, display: displayOf(&g.c), flow: g.flow}
 	r.shape = s
 	at := g.at
 	g.onClose = func() {
@@ -176,20 +184,28 @@ func (r *reader) openShape(g *group) {
 		}
 		box := top.flow
 		switch {
-		case s.prev != nil && box != nil && box.kind == flowBox && box.shape == s.prev:
-			// A shape in another shape's text box: its blocks are
-			// that text's, after the paragraph the shape stands in. The
-			// shape waits there, not copies of its blocks: the other
-			// shape keeps it where that paragraph ends (emitLater), and
-			// the outermost shape gives its blocks.
-			box.after = append(box.after, later{s: s})
-		case s.prev != nil:
+		case s.prev != nil && s.prev.flow == s.flow:
 			// A shape in a group: the group may be hidden too, which is
 			// known where the group ends. The group keeps the shape, and
 			// the outermost shape gives its blocks.
 			s.prev.cost += s.cost
 			s.prev.members = append(s.prev.members, member{at: len(s.prev.boxed), s: s})
+		case box != nil && box.keeper() != nil:
+			// A shape in a text box, another shape's or one of no shape
+			// (a drawing object's): its blocks are that text's, after the
+			// paragraph the shape stands in. The shape waits there, not
+			// copies of its blocks: the text box's keeper keeps it where
+			// that paragraph ends (emitLater), and the outermost gives its
+			// blocks.
+			box.after = append(box.after, later{s: s})
 		default:
+			// A shape in the body, or in a flow of its own inside another
+			// shape, such as a footnote in that shape's text box: its
+			// blocks are that flow's, a footnote's the note's as those of
+			// a shape in a footnote of the body are, and are given to it
+			// here, while it is being read. (Kept by the other shape as
+			// a member of a group is, they were given to the footnote when
+			// that shape ended, after the footnote had, and were lost.)
 			s.flatten(func(b *boxed) {
 				if b.parent != nil {
 					b.parent.after = append(b.parent.after, later{b: b.b})
@@ -291,11 +307,14 @@ func (r *reader) wordArtBlocks(text string, buf *strbuf, loc gofastcore.Location
 	return out
 }
 
-// inShapeBox reports whether what is being read is in the text box of the
-// shape being read, which holds its pictures as it holds its text.
+// inShapeBox reports whether what is being read is in a text box in the
+// shape being read, which holds its pictures as it holds its text: the
+// shape's own text box, or one that is not the shape's and stands in it
+// (flow.shape), such as a drawing object's in the shape's text box. A
+// picture there is that text's, not the shape's own.
 func (r *reader) inShapeBox() bool {
 	f := r.top().flow
-	return r.shape != nil && f != nil && f.kind == flowBox && f.shape == r.shape
+	return r.shape != nil && f != nil && f.kind == flowBox && f != r.shape.flow
 }
 
 // altCut is what a cut wzDescription is reported as.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -772,6 +773,85 @@ func TestDropDown(t *testing.T) {
 	c := bs[2]
 	if c.Kind != gofastcore.KindNote || c.Attrs[gofastcore.AttrNoteType] != gofastcore.NoteChoices || c.Text != "Red\nGreen" || c.Attrs[gofastcore.AttrField] != "Colour" || c.Display != 0 || c.Loc != bs[1].Loc {
 		t.Errorf("choices %+v", c)
+	}
+}
+
+// TestDropDownChosenEntry checks that a drop-down form field (\fftype2)
+// whose result holds no text gives the entry its data says is chosen,
+// where the field stands, as go-fast-ooxml reads a Word FORMDROPDOWN
+// field: the entry \ffres names, counted from 0 among the entries as the
+// file lists them (one with no text counts); else, with no \ffres, or
+// with \ffres 25 in a list that has no entry 25 (Word's "no result"), the
+// one \ffdefres names; else the first. The choices note stays. A result
+// that has text is kept as written; an entry the list does not have, or
+// one with no text, gives nothing. The entry is text of the paragraph: it
+// takes the formatting of the field's place.
+func TestDropDownChosenEntry(t *testing.T) {
+	entries := `{\*\ffl Red}{\*\ffl }{\*\ffl Green}{\*\ffl Blue}`
+	drop := func(name, res, list, result string) string {
+		return `{\field{\*\fldinst {FORMDROPDOWN }{\*\formfield{\fftype2` + res + `\ffhaslistbox{\*\ffname ` + name + `}` + list + `}}}{\fldrslt ` + result + `}}`
+	}
+	many := ""
+	for i := range 27 {
+		many += `{\*\ffl E` + strconv.Itoa(i) + `}`
+	}
+	cases := []struct{ label, field, want string }{
+		{"Result: ", drop("R", `\ffres2\ffdefres3`, entries, ""), "Result: Green."},
+		{"Default: ", drop("D", `\ffdefres3`, entries, ""), "Default: Blue."},
+		{"No result: ", drop("N", `\ffres25\ffdefres3`, entries, ""), "No result: Blue."},
+		{"First: ", drop("F", ``, entries, ""), "First: Red."},
+		{"No result, first: ", drop("NF", `\ffres25`, entries, ""), "No result, first: Red."},
+		{"Written after: ", `{\field{\*\fldinst {FORMDROPDOWN }{\*\formfield{\fftype2{\*\ffname A}` + entries + `\ffres3}}}{\fldrslt }}`, "Written after: Blue."},
+		{"No result group: ", `{\field{\*\fldinst {FORMDROPDOWN }{\*\formfield{\fftype2\ffres3{\*\ffname B}` + entries + `}}}}`, "No result group: Blue."},
+		{"Shown: ", drop("S", `\ffres2`, entries, "Shown text"), "Shown: Shown text."},
+		{"Past the list: ", drop("P", `\ffres9`, entries, ""), "Past the list: ."},
+		{"No text: ", drop("T", `\ffres1`, entries, ""), "No text: ."},
+		{"Entry 25: ", drop("E", `\ffres25\ffdefres3`, many, ""), "Entry 25: E25."},
+		{"Bold: ", `{\b ` + drop("G", `\ffres0`, entries, "") + `}`, "Bold: Red."},
+	}
+	var body strings.Builder
+	for _, c := range cases {
+		body.WriteString(`\pard ` + c.label + c.field + `.\par`)
+	}
+	// A check box and a text field take nothing from this.
+	body.WriteString(`\pard Box: {\field{\*\fldinst {FORMCHECKBOX }{\*\formfield{\fftype1\ffres1{\*\ffl Red}}}}{\fldrslt }}.\par`)
+	body.WriteString(`\pard Text: {\field{\*\fldinst {FORMTEXT }{\*\formfield{\fftype0\ffres0{\*\ffl Red}}}}{\fldrslt }}.\par`)
+	doc := extract(t, wrap(body.String()), &gofastcore.Options{Spans: true})
+	var paras, choices []gofastcore.Block
+	for _, b := range blocks(doc) {
+		switch {
+		case b.Kind == gofastcore.KindParagraph && b.Attrs["control"] == "":
+			paras = append(paras, b)
+		case b.Attrs[gofastcore.AttrNoteType] == gofastcore.NoteChoices:
+			choices = append(choices, b)
+		}
+	}
+	if len(paras) != len(cases)+2 {
+		t.Fatalf("%d paragraphs, want %d: %s", len(paras), len(cases)+2, dump(doc))
+	}
+	for i, c := range cases {
+		if paras[i].Text != c.want {
+			t.Errorf("got %q, want %q", paras[i].Text, c.want)
+		}
+	}
+	if got := paras[len(cases)].Text + " " + paras[len(cases)+1].Text; got != "Box: . Text: ." {
+		t.Errorf("a check box and a text field: got %q", got)
+	}
+	// The choices note of each list stays, with the entries that have
+	// text.
+	if len(choices) != len(cases)+2 || choices[0].Text != "Red\nGreen\nBlue" || choices[0].Attrs[gofastcore.AttrField] != "R" {
+		t.Errorf("%d choices notes, want %d; the first %+v", len(choices), len(cases)+2, choices[0])
+	}
+	// The entry in bold text is bold, and the paragraph an entry begins
+	// is traced from its field's group.
+	bold := paras[len(cases)-1]
+	if len(bold.Spans) != 1 || bold.Spans[0].Style != gofastcore.StyleBold || bold.Text[bold.Spans[0].Start:bold.Spans[0].End] != "Red" {
+		t.Errorf("the entry in bold text: spans %+v", bold.Spans)
+	}
+	src := wrap(`\pard ` + drop("L", `\ffres2`, entries, "") + `\par`)
+	first := blocks(extract(t, src, nil))[0]
+	if at := int64(strings.Index(src, `{\field`)); first.Text != "Green" || first.Loc.Offset != at {
+		t.Errorf("a paragraph the entry begins: %q at %d, want Green at %d", first.Text, first.Loc.Offset, at)
 	}
 }
 

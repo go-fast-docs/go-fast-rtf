@@ -32,8 +32,13 @@ type flow struct {
 	// off says the document's settings switch the header or footer off
 	// (a left-page one without \facingp, a first-page one without
 	// \titlepg).
-	off   bool
-	shape *shape // the shape a text box belongs to, if any
+	off bool
+	// shape is the shape a text box belongs to, which keeps the text
+	// box's blocks until it ends. A text box of no shape that stands in a
+	// flow (a drawing object's, \dptxbxtext; a \shptxt outside a shape or
+	// in a shape's own text box) has, from its first block on, a shape of
+	// its own that draws nothing and only keeps its blocks (keeper).
+	shape *shape
 
 	// t builds the paragraph's text; one span is open while the
 	// characters' display reasons, style and link stay the same.
@@ -565,15 +570,14 @@ func (f *flow) emit(b gofastcore.Block) {
 		}
 		f.r.furniture(f, b)
 	case flowBox:
-		if f.shape != nil {
+		if s := f.keeper(); s != nil {
 			// Held until the shape ends: its properties, fHidden among
-			// them, may follow its text.
+			// them, may follow its text. A text box of no shape is held
+			// by its own keeper, which waits in the flow the text box
+			// stands in.
 			f.r.holdBlock(&b)
-			f.shape.cost += heldCost(&b)
-			f.shape.boxed = append(f.shape.boxed, boxed{parent: f.parent, b: b})
-		} else if f.parent != nil {
-			f.r.holdBlock(&b)
-			f.parent.after = append(f.parent.after, later{b: b})
+			s.cost += heldCost(&b)
+			s.boxed = append(s.boxed, boxed{parent: f.parent, b: b})
 		} else {
 			f.r.add(b)
 		}
@@ -585,11 +589,37 @@ func (f *flow) emit(b gofastcore.Block) {
 	}
 }
 
+// keeper is the shape that keeps the blocks of a text box, for a flow
+// that is one: the shape the text box is of, or, for a text box of no
+// shape that stands in a flow, a shape of its own, made here, that draws
+// nothing. That one waits, from the text box's first block on, in the flow
+// the text box stands in, where each block of the text box used to be put
+// in turn: it stands there where the first of them would, and the flow
+// hands it on where its paragraph ends as it hands on a shape that ended
+// in it (emitLater), whole and not block by block. So text boxes of no
+// shape in one another, such as drawing objects' nested, cost no more
+// than their blocks, however deep, as shapes in text boxes do. It is nil
+// for a flow that is no text box, and for a text box of no shape that
+// stands in no flow, whose blocks are added as they come.
+func (f *flow) keeper() *shape {
+	if f.kind != flowBox {
+		return nil
+	}
+	if f.shape == nil && f.parent != nil {
+		f.shape = &shape{}
+		f.parent.after = append(f.parent.after, later{s: f.shape})
+	}
+	return f.shape
+}
+
 // emitLater hands what waited for a paragraph or a table of the flow to
 // end to where the flow's blocks go, in the order it came: a block as emit
 // hands one, and a shape that ended in the flow, a text box, to the shape
-// the text box is of, which keeps it as it keeps a member of a group
-// (shape.members) and gives its blocks where it gives its own. The cost of
+// that keeps the text box's blocks (keeper), which keeps it as a group
+// keeps a member (shape.members) and gives its blocks where it gives its
+// own; so too the keeper of a text box of no shape that stands in the
+// flow. In a flow that is no text box, the blocks of such a shape are
+// handed one by one, there being no further to pass them. The cost of
 // the shape's blocks is held in one sum, which fits where each of them
 // held in turn does. Where it does not fit, reading stops there, and the
 // blocks are handed one by one, so that what is held is what fits of
@@ -600,9 +630,10 @@ func (f *flow) emitLater(list []later) {
 		switch {
 		case l.s == nil:
 			f.emit(l.b)
-		case f.kind == flowBox && f.shape != nil && (l.s.cost == 0 || f.r.hold(l.s.cost)):
-			f.shape.cost += l.s.cost
-			f.shape.members = append(f.shape.members, member{at: len(f.shape.boxed), s: l.s, boxed: true, parent: f.parent})
+		case f.keeper() != nil && (l.s.cost == 0 || f.r.hold(l.s.cost)):
+			k := f.keeper()
+			k.cost += l.s.cost
+			k.members = append(k.members, member{at: len(k.boxed), s: l.s, boxed: true, parent: f.parent})
 		default:
 			l.s.flatten(func(b *boxed) { f.emit(b.b) })
 		}
