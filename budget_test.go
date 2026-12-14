@@ -101,3 +101,57 @@ func TestFurnitureCutAtBudget(t *testing.T) {
 // \facingp, which is hidden: at a text budget that holds the footer but
 // not the header, the header is cut.
 var furnitureCutInput = `{\rtf1\ansi{\footer \pard Page foot\par}{\headerl \pard Left page head\par}\pard Body text\par}`
+
+// TestTextBudgetCountsTextAsWritten checks that the text budget is
+// charged with the text a document holds as it is written, not as it was
+// read: a code point from U+0080 to U+009F is two bytes read, and the
+// euro sign or U+FFFD written for it is three. Under every budget, what
+// the blocks of the document cost (BlockCost and the bytes of a block's
+// text and label, CellCost and the bytes of a cell) is within the budget:
+// the text of paragraphs, of cells, of labels, of the notes of tracked
+// deletions and of stored text, all of it such code points.
+func TestTextBudgetCountsTextAsWritten(t *testing.T) {
+	c := strings.Repeat(`\u128?\u129?`, 40) // 160 bytes read, 240 written
+	src := `{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Times;}}` +
+		`{\*\listtable{\list{\listlevel\levelnfc0\levelstartat1{\leveltext \'0a\'00\u128?\u128?\u128?\u128?\u128?\u128?\u128?\u128?.;}}\listid1}}` +
+		`{\*\listoverridetable{\listoverride\listid1\ls1}}` +
+		`{\*\docvar {n}{` + c + `}}` +
+		strings.Repeat(`\pard `+c+`{\deleted `+c+`}\par`, 4) +
+		strings.Repeat(`\pard\ls1 `+c+`\par`, 4) +
+		strings.Repeat(`\trowd\pard\intbl `+c+`\cell `+c+`\cell\row`, 4) +
+		`\pard end\par}`
+	cost := func(doc *gofastcore.Document) (n int) {
+		for _, p := range doc.Parts {
+			for _, b := range p.Blocks {
+				n += gofastcore.BlockCost + len(b.Text) + len(b.Marker)
+				if b.Table != nil {
+					for _, row := range b.Table.Rows {
+						for _, cell := range row {
+							n += gofastcore.CellCost + len(cell)
+						}
+					}
+				}
+			}
+		}
+		return n
+	}
+	whole := cost(extract(t, src, nil))
+	// 21 texts of 240 bytes each as written, 160 as read.
+	if whole < (1+4*2+4+4*2)*240 {
+		t.Fatalf("the whole document costs %d", whole)
+	}
+	for limit := 1; limit <= whole+10; limit++ {
+		doc := extract(t, src, &gofastcore.Options{Limits: gofastcore.Limits{MaxTextBytes: int64(limit)}})
+		got := cost(doc)
+		if got > limit {
+			t.Fatalf("under a text budget of %d bytes the document holds %d", limit, got)
+		}
+		_, cut := warningOf(doc.Warnings, gofastcore.WarnLimitExceeded)
+		for _, p := range doc.Parts {
+			cut = cut || p.Has(gofastcore.WarnLimitExceeded)
+		}
+		if cut != (got < whole) {
+			t.Fatalf("under a text budget of %d bytes: %d of %d held, limit.exceeded %v", limit, got, whole, cut)
+		}
+	}
+}
