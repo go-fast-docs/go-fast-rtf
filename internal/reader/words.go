@@ -582,6 +582,11 @@ func (r *reader) word(t *token.Token) {
 				default:
 					r.cutItems(atBody, "form field choices past %d in one field were not read", maxChoices)
 				}
+				if name == "ffl" && len(ff.entries) < maxChoices {
+					// The entries are counted as the file lists them, one
+					// with no text too: \ffres and \ffdefres count so.
+					ff.entries = append(ff.entries, s)
+				}
 			}
 		} else {
 			r.skipGroup()
@@ -638,6 +643,10 @@ type formField struct {
 	res    int32
 	hasRes bool
 	defRes int32
+	// entries holds the entries of a drop-down list (\*\ffl) as the file
+	// lists them, one with no text too (choices leaves those out), up to
+	// maxChoices: \ffres and \ffdefres name one by its number, from 0.
+	entries []string
 	// entryMacro and exitMacro name the macros the field runs on entry
 	// and on exit (\ffentrymcr, \ffexitmcr).
 	entryMacro, exitMacro string
@@ -680,6 +689,33 @@ func (ff *formField) checked() bool {
 		return ff.defRes == 1
 	}
 	return ff.res == 1
+}
+
+// noResult is the \ffres that says the field has no result of its own
+// and shows its default, \ffdefres, as Word writes it for a field that was
+// never changed: the value [MS-DOC] gives the same meaning in a .doc
+// file's form field data (FFData, iRes 25).
+const noResult = 25
+
+// chosen is the entry a drop-down list (\fftype2) shows: the one \ffres
+// names, counted from 0; else, where the file gives no \ffres or gives
+// 25 for a list that has no entry 25 (noResult; Word's lists hold 25
+// entries at most), the one \ffdefres names, which is the first where the
+// file gives none. ok is false where it is no drop-down list, or the
+// entry named is not among those kept of the list, or has no text:
+// nothing is guessed.
+func (ff *formField) chosen() (text string, ok bool) {
+	if ff.typ != 2 {
+		return "", false
+	}
+	n := ff.defRes
+	if ff.hasRes && (ff.res != noResult || len(ff.entries) > noResult) {
+		n = ff.res
+	}
+	if n < 0 || int(n) >= len(ff.entries) || ff.entries[n] == "" {
+		return "", false
+	}
+	return ff.entries[n], true
 }
 
 // openFormField reads \*\formfield: a form field's name, the values a

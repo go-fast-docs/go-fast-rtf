@@ -355,6 +355,15 @@ func (r *reader) openField(g *group) {
 		if !nested && f.resultText == 0 && fieldcode.Type(code) == "SYMBOL" {
 			r.symbolField(top, code, at)
 		}
+		if !nested && f.resultText == 0 && f.form != nil {
+			// A drop-down form field whose result holds no text: the
+			// entry chosen is in its data, and is the text the document
+			// shows where the field stands, as go-fast-ooxml reads a
+			// FORMDROPDOWN field's.
+			if text, ok := f.form.chosen(); ok {
+				r.fieldText(top, text, at)
+			}
+		}
 		if code != "" {
 			// Every field is counted by its own instruction, a field
 			// nested in another's instruction too, as go-fast-msbin and
@@ -405,11 +414,20 @@ func (r *reader) symbolField(g *group, code string, at int64) {
 	if !ok {
 		return
 	}
-	if f := g.flow; f != nil && g.buf == nil && g.dest == dBody && !r.cfg.DropBody && !g.c.deleted && !f.hasFrom {
-		f.from, f.hasFrom = at, true
-	}
 	for range missed {
 		r.miss(cp)
+	}
+	r.fieldText(g, text, at)
+}
+
+// fieldText puts text that a field's data gives, its result holding none,
+// in the text where the field stands. g is the field's group, whose
+// character properties are those of the field's place: the text takes its
+// formatting, its display reasons and its link from them, as text typed
+// there would, and a paragraph it begins begins at the field's group (at).
+func (r *reader) fieldText(g *group, text string, at int64) {
+	if f := g.flow; f != nil && g.buf == nil && g.dest == dBody && !r.cfg.DropBody && !g.c.deleted && !f.hasFrom {
+		f.from, f.hasFrom = at, true
 	}
 	for _, c := range text {
 		r.put(c)
