@@ -131,23 +131,30 @@ type strbuf struct {
 	limit int
 	full  bool  // text was left out at the bound
 	lost  int64 // the bytes of UTF-8 left out
+	// n is what writing the text counted (appendRune): the code points
+	// from U+0080 to U+009F read as windows-1252 characters or replaced.
+	// The reader takes it into the document's counts where the text is
+	// given (reader.bufText), so that text read and not given, a style's
+	// name, is not counted.
+	n clean.Counts
 }
 
 func newBuf(limit int) *strbuf { return &strbuf{limit: limit} }
 
 // addRune appends r if it fits in the bound. Once a rune does not fit,
 // none after it is taken either: the text is cut there. The bound is on
-// the bytes written (appendRune), and what is returned is what writing r
-// counted, nothing for a rune that was not taken.
-func (s *strbuf) addRune(r rune) (n clean.Counts) {
+// the bytes written (appendRune), and what writing r counted is kept
+// (strbuf.n), nothing for a rune that was not taken.
+func (s *strbuf) addRune(r rune) {
 	k := runeBytes(r)
 	if s.full || len(s.b)+k > s.limit {
 		s.full = true
 		s.lost += int64(k)
-		return n
+		return
 	}
+	var n clean.Counts
 	s.b, n = appendRune(s.b, r)
-	return n
+	s.n.Add(n)
 }
 
 // addRun appends a run of characters, in UTF-8, as addRune would one
@@ -589,7 +596,7 @@ func (r *reader) open() {
 		g.buf = b
 		g.onClose = func() {
 			if len(r.revs) < maxRevs {
-				r.revs = append(r.revs, strings.TrimSuffix(r.cleanText(b.String()), ";"))
+				r.revs = append(r.revs, strings.TrimSuffix(r.bufText(b), ";"))
 				r.cutBuf(atBody, "revision table entries (author names) are cut at", b)
 			} else {
 				r.cutItems(atBody, "revision table entries (author names) past %d were not read", maxRevs)
@@ -682,7 +689,7 @@ func (r *reader) afterEnd(t *token.Token) {
 		if !ok {
 			r.miss(r.ansicpg)
 		}
-		r.c1.Add(r.trailing.addRune(c))
+		r.trailing.addRune(c)
 	}
 	if t.Kind == token.Hex {
 		r.dec.Byte(r.ansicpg, t.Sym, emit)
@@ -1070,7 +1077,8 @@ func (r *reader) put1(c rune) {
 	}
 	// A code point from U+0080 to U+009F is not removed: it goes on, and
 	// is read as the windows-1252 character of its value where the text is
-	// written (strbuf.addRune, flow.add), by go-fast-core.
+	// written (strbuf.addRune, flow.add), by go-fast-core, and counted
+	// where the text is given.
 	if c < 0x20 && c != '\t' && c != '\n' || c == 0x7F {
 		r.removed++
 		return
@@ -1081,7 +1089,7 @@ func (r *reader) put1(c rune) {
 	g := r.top()
 	if g.buf != nil {
 		r.puts++
-		r.c1.Add(g.buf.addRune(c))
+		g.buf.addRune(c)
 		return
 	}
 	if g.flow == nil || g.dest != dBody || r.cfg.DropBody {
@@ -1209,6 +1217,12 @@ func (r *reader) finish() {
 	}
 	if r.keptDates > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, keptDatesMessage(r.keptDates))
+	}
+	if r.trailing != nil && r.trailingData {
+		// The text after the end, which the stored part gives
+		// (storedPart): its counts are the document's, on the body with
+		// the others.
+		r.given(r.trailing)
 	}
 	// Both worded by core, the same in every library.
 	if msg := gofastcore.ControlCharactersRemovedMessage(r.removed, ""); msg != "" {

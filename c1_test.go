@@ -221,3 +221,18 @@ func TestC1WithinBounds(t *testing.T) {
 		t.Errorf("warning %q, want %q: only the characters kept are counted", got, want)
 	}
 }
+
+// TestC1CountedWhereGiven checks that only the code points of text the
+// document gives are counted: those of a style's name, or of the name of
+// a bookmark that is not a block's anchor, which are read and given
+// nowhere, say nothing.
+func TestC1CountedWhereGiven(t *testing.T) {
+	doc := extract(t, `{\rtf1\ansi{\fonttbl{\f0 Times;}}{\stylesheet{\s1 N\u128?\'81;}}`+
+		`\pard\s1 text{\*\bkmkstart B\u128?}\par}`, nil)
+	if b := blocks(doc)[0]; b.Text != "text" || b.Loc.Anchor != "" {
+		t.Fatalf("%s", dump(doc))
+	}
+	if got := c1Warning(t, doc); got != "" {
+		t.Errorf("warning %q for text that is not given", got)
+	}
+}

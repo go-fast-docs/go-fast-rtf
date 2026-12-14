@@ -106,8 +106,8 @@ func (h *hlink) href(r *reader) string {
 	if h == nil {
 		return ""
 	}
-	src := r.cleanText(h.src.String())
-	loc := strings.TrimPrefix(r.cleanText(h.loc.String()), "#")
+	src := r.bufText(h.src)
+	loc := strings.TrimPrefix(r.bufText(h.loc), "#")
 	if loc != "" {
 		src += "#" + loc
 	}
@@ -405,6 +405,7 @@ func (r *reader) shapeProp(name, value string, buf *strbuf, hl *hlink) {
 			r.cutBuf(atBody, altCut, buf)
 		}
 	case name == "wzDescription":
+		r.given(buf)
 		if r.pict != nil {
 			r.pict.alt, r.pict.altBuf = value, buf
 		} else if r.shape != nil {
@@ -413,6 +414,7 @@ func (r *reader) shapeProp(name, value string, buf *strbuf, hl *hlink) {
 	case name == "gtextUNICODE":
 		// The text of WordArt, of a shape or of a picture's \picprop
 		// (WordArt in the line of the text); the last one counts.
+		r.given(buf)
 		if r.pict != nil {
 			r.pict.wordArt, r.pict.wordArtBuf = value, buf
 		} else if r.shape != nil {
@@ -896,8 +898,8 @@ func (o *object) raw(data []byte, n int64) {
 }
 
 func (r *reader) endObject(o *object, loc gofastcore.Location) {
-	class := r.cleanText(o.class.String())
-	name := r.cleanText(o.name.String())
+	class := r.bufText(o.class)
+	name := r.bufText(o.name)
 	switch o.kind {
 	case "objlink", "objautlink":
 		r.external++

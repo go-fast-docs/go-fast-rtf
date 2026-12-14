@@ -399,6 +399,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.kind == flowNote {
+				r.given(b)
 				f.date, f.dateKept = r.commentDate(b.String())
 				r.cutBuf(atBody, "comment dates (\\atndate) are cut at", b)
 			}
@@ -427,7 +428,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.t.Len() == 0 && f.anchor == "" {
-				f.anchor = r.cleanText(b.String())
+				f.anchor = r.bufText(b)
 				r.cutBuf(atBody, "bookmark names are cut at", b)
 			}
 		}
@@ -557,7 +558,7 @@ func (r *reader) word(t *token.Token) {
 			b := newBuf(4096)
 			g.buf, g.dest = b, dBody
 			g.onClose = func() {
-				s := r.cleanText(b.String())
+				s := r.bufText(b)
 				switch {
 				case name == "ffname":
 					ff.name = s
@@ -999,6 +1000,9 @@ func (r *reader) noteFlow(g *group, kind flowKind) {
 		}
 		if f.author == "" {
 			f.author = r.atnID
+			r.given(r.atnIDCut)
+		} else {
+			r.given(r.atnAuthorCut)
 		}
 		r.cutBuf(atBody, "comment authors are cut at", cut)
 		r.atnAuthor, r.atnID, r.atnAuthorCut, r.atnIDCut = "", "", nil, nil
@@ -1070,7 +1074,7 @@ func (r *reader) docVar(g *group) {
 	g.dest, g.buf = dDocVar, nil
 	g.kids = []*strbuf{name, value}
 	g.onClose = func() {
-		n, v := r.cleanText(name.String()), r.cleanText(value.String())
+		n, v := r.bufText(name), r.bufText(value)
 		kept := len(r.docvars) < maxStoredItems
 		if kept {
 			r.cutBuf(atStore, "document variable names are cut at", name)
@@ -1109,7 +1113,7 @@ func (r *reader) userProps(g *group) {
 	r.props, r.propDropped = r.props[:0], false
 	g.onClose = func() {
 		for _, p := range r.props {
-			n, v := r.cleanText(p[0].String()), r.cleanText(p[1].String())
+			n, v := r.bufText(p[0]), r.bufText(p[1])
 			kept := len(r.userprops) < maxStoredItems
 			if kept {
 				r.cutBuf(atStore, "custom property names are cut at", p[0])

@@ -298,6 +298,7 @@ func (f *flow) endParaAt(p para, level int) {
 	marker := ""
 	hasMarker := f.marker != nil
 	if hasMarker {
+		f.r.given(f.marker)
 		marker = f.r.cleanMarker(f.marker.String())
 		f.r.cutBuf(atBody, "list markers (\\listtext, \\pntext) are cut at", f.marker)
 	}
@@ -729,6 +730,22 @@ func (f *flow) counts() {
 // replaced is counted for the document's warnings.
 func (r *reader) cleanText(s string) string {
 	return r.cleanBytes([]byte(s))
+}
+
+// bufText is cleanText for the text of b, which is given: what writing it
+// counted is taken into the document's counts.
+func (r *reader) bufText(b *strbuf) string {
+	r.given(b)
+	return r.cleanText(b.String())
+}
+
+// given takes what writing the text of b counted into the document's
+// counts, once: its text is given.
+func (r *reader) given(b *strbuf) {
+	if b != nil {
+		r.c1.Add(b.n)
+		b.n = clean.Counts{}
+	}
 }
 
 // cleanBytes is cleanText for bytes.

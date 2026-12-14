@@ -186,7 +186,7 @@ func (r *reader) metadata() {
 	get := func(name string) string {
 		if b, ok := r.info[name]; ok {
 			r.cutBuf(atDoc, "metadata items (\\info) are cut at", b)
-			return strings.ReplaceAll(r.cleanText(b.String()), "\n", " ")
+			return strings.ReplaceAll(r.bufText(b), "\n", " ")
 		}
 		return ""
 	}
@@ -232,7 +232,7 @@ func (r *reader) metadata() {
 		}
 	}
 	if r.generator != nil {
-		gen := strings.TrimSpace(strings.TrimSuffix(r.cleanText(r.generator.String()), ";"))
+		gen := strings.TrimSpace(strings.TrimSuffix(r.bufText(r.generator), ";"))
 		// The program that wrote the file is metadata only (core's
 		// README, the stored kinds), as every go-fast library gives it.
 		m.Application = gen
@@ -306,7 +306,7 @@ func (r *reader) openField(g *group) {
 	at := g.at
 	g.onClose = func() {
 		r.fields = r.fields[:len(r.fields)-1]
-		code := strings.ReplaceAll(r.cleanText(f.instr.String()), "\n", " ")
+		code := strings.ReplaceAll(r.bufText(f.instr), "\n", " ")
 		r.cutBuf(atBody, "field instructions are cut at", f.instr)
 		nested := f.inInstr && f.parent != nil
 		if nested && f.form != nil && f.parent.form == nil {
@@ -526,7 +526,7 @@ func (r *reader) openEntry(g *group, name string) {
 			return
 		}
 		r.cutBuf(atBody, "index and table-of-contents entries are cut at", b)
-		text := strings.ReplaceAll(r.cleanText(b.String()), "\n", " ")
+		text := strings.ReplaceAll(r.bufText(b), "\n", " ")
 		if text == "" {
 			return
 		}
