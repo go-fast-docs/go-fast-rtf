@@ -44,6 +44,11 @@
 //
 //	text.control_characters_removed  control characters with no meaning as
 //	                          text were removed; the message gives the count
+//	text.c1_read_as_windows_1252  code points from U+0080 to U+009F were
+//	                          read as the windows-1252 characters of their
+//	                          values, or replaced by U+FFFD where
+//	                          windows-1252 has none; the message gives
+//	                          both counts
 //	input.unread_content      content this version does not read (an
 //	                          equation; the macros of a form field outside
 //	                          a field, which no note names); the message

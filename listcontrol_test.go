@@ -11,7 +11,10 @@ import (
 // library writes for a list item, so that the document is valid, and is
 // counted in text.control_characters_removed for each label it is left
 // out of, as one left out of a \listtext or of the text is; a label with
-// none gives no warning.
+// none gives no warning. A code point from U+0080 to U+009F is not one of
+// them: it is read as its windows-1252 character, in a label as in the
+// text (U+0085 is the ellipsis), and counted in
+// text.c1_read_as_windows_1252 for each label.
 func TestListLabelControlCharacters(t *testing.T) {
 	doc := func(leveltext, items string) string {
 		return `{\rtf1\ansi{\fonttbl{\f0 Times;}}{\*\listtable{\list{\listlevel\levelnfc0\levelstartat1{\leveltext ` + leveltext + `;}}\listid1}}` +
@@ -25,7 +28,7 @@ func TestListLabelControlCharacters(t *testing.T) {
 	}{
 		{"none", doc(`\'02\'00.`, two), []string{"1.", "2."}, ""},
 		{"a byte", doc(`\'03\'00\'0b.`, two), []string{"1.", "2."}, "2 control characters with no meaning as text were removed from the text"},
-		{"DEL and a C1 control", doc(`\'04\'00\'7f`+"\\u133 ?.", two), []string{"1.", "2."}, "4 control characters with no meaning as text were removed from the text"},
+		{"DEL and U+0085", doc(`\'04\'00\'7f`+"\\u133 ?.", two), []string{"1\u2026.", "2\u2026."}, "2 control characters with no meaning as text were removed from the text"},
 		// A label the file writes is the marker, and the computed one is
 		// not written: nothing is left out of it. An empty item gives no
 		// block and no label.
@@ -51,6 +54,13 @@ func TestListLabelControlCharacters(t *testing.T) {
 		}
 		if got != c.removed {
 			t.Errorf("%s: warning %q, want %q", c.name, got, c.removed)
+		}
+		c1 := ""
+		if c.name == "DEL and U+0085" {
+			c1 = gofastcore.C1ReadAsWindows1252Message(2, 0, "")
+		}
+		if got, _ := warningOf(d.Parts[0].Warnings, gofastcore.WarnTextC1ReadAsWindows1252); got != c1 {
+			t.Errorf("%s: warning %q, want %q", c.name, got, c1)
 		}
 	}
 }

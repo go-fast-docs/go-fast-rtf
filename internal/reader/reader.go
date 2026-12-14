@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/charset"
+	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-rtf/internal/token"
@@ -135,15 +136,18 @@ type strbuf struct {
 func newBuf(limit int) *strbuf { return &strbuf{limit: limit} }
 
 // addRune appends r if it fits in the bound. Once a rune does not fit,
-// none after it is taken either: the text is cut there.
-func (s *strbuf) addRune(r rune) {
-	n := runeBytes(r)
-	if s.full || len(s.b)+n > s.limit {
+// none after it is taken either: the text is cut there. The bound is on
+// the bytes written (appendRune), and what is returned is what writing r
+// counted, nothing for a rune that was not taken.
+func (s *strbuf) addRune(r rune) (n clean.Counts) {
+	k := runeBytes(r)
+	if s.full || len(s.b)+k > s.limit {
 		s.full = true
-		s.lost += int64(n)
-		return
+		s.lost += int64(k)
+		return n
 	}
-	s.b = appendRune(s.b, r)
+	s.b, n = appendRune(s.b, r)
+	return n
 }
 
 // addRun appends a run of characters, in UTF-8, as addRune would one
@@ -170,6 +174,11 @@ func (s *strbuf) addRun(t []byte) {
 
 // runeBytes is the number of bytes appendRune writes for c.
 func runeBytes(c rune) int {
+	if c >= 0x80 && c < 0xA0 {
+		var b [utf8.UTFMax]byte
+		out, _ := appendRune(b[:0], c)
+		return len(out)
+	}
 	if l := gofastcore.Ligature(c); l != "" {
 		return len(l)
 	}
@@ -297,7 +306,13 @@ type reader struct {
 	// unmappedMore counts the replacements in code pages met once
 	// unmapped held maxCodePages of them.
 	unmappedMore int
-	removed      int
+	// removed counts the control characters with no meaning as text that
+	// were removed; c1 the code points from U+0080 to U+009F read as
+	// windows-1252 characters (Mapped) or, windows-1252 having none,
+	// replaced by U+FFFD (Replaced), where text that is kept was written:
+	// its Removed is not used.
+	removed int
+	c1      clean.Counts
 	// puts counts the characters, and the runs of them, put where text is
 	// kept: a field's result that gave none holds no text (symbolField).
 	puts int
@@ -567,7 +582,7 @@ func (r *reader) open() {
 		g.buf = b
 		g.onClose = func() {
 			if len(r.revs) < maxRevs {
-				r.revs = append(r.revs, strings.TrimSuffix(cleanText(b.String()), ";"))
+				r.revs = append(r.revs, strings.TrimSuffix(r.cleanText(b.String()), ";"))
 				r.cutBuf(atBody, "revision table entries (author names) are cut at", b)
 			} else {
 				r.cutItems(atBody, "revision table entries (author names) past %d were not read", maxRevs)
@@ -660,7 +675,7 @@ func (r *reader) afterEnd(t *token.Token) {
 		if !ok {
 			r.miss(r.ansicpg)
 		}
-		r.trailing.addRune(c)
+		r.c1.Add(r.trailing.addRune(c))
 	}
 	if t.Kind == token.Hex {
 		r.dec.Byte(r.ansicpg, t.Sym, emit)
@@ -1046,7 +1061,10 @@ func (r *reader) put1(c rune) {
 	if r.inRun {
 		r.putRun()
 	}
-	if c < 0x20 && c != '\t' && c != '\n' || c >= 0x7F && c < 0xA0 {
+	// A code point from U+0080 to U+009F is not removed: it goes on, and
+	// is read as the windows-1252 character of its value where the text is
+	// written (strbuf.addRune, flow.add), by go-fast-core.
+	if c < 0x20 && c != '\t' && c != '\n' || c == 0x7F {
 		r.removed++
 		return
 	}
@@ -1056,7 +1074,7 @@ func (r *reader) put1(c rune) {
 	g := r.top()
 	if g.buf != nil {
 		r.puts++
-		g.buf.addRune(c)
+		r.c1.Add(g.buf.addRune(c))
 		return
 	}
 	if g.flow == nil || g.dest != dBody || r.cfg.DropBody {
@@ -1185,8 +1203,12 @@ func (r *reader) finish() {
 	if r.keptDates > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, keptDatesMessage(r.keptDates))
 	}
-	if r.removed > 0 {
-		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, controlsMessage(r.removed))
+	// Both worded by core, the same in every library.
+	if msg := gofastcore.ControlCharactersRemovedMessage(r.removed, ""); msg != "" {
+		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnTextControlCharactersRemoved, msg)
+	}
+	if msg := gofastcore.C1ReadAsWindows1252Message(r.c1.Mapped, r.c1.Replaced, ""); msg != "" {
+		part.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextC1ReadAsWindows1252, msg)
 	}
 	r.unmappedWarnings(part)
 	if r.unsupported > 0 {
@@ -1554,7 +1576,7 @@ func (r *reader) joinCode(b *gofastcore.Block, cost int) bool {
 // addStored appends a block to the stored part. Stored data carries no
 // display reason: it is where it came from, and the file says no more.
 func (r *reader) addStored(text, kind, name string) {
-	text = cleanText(text)
+	text = r.cleanText(text)
 	if text == "" || r.textCut || r.storeCut {
 		return
 	}
@@ -1573,7 +1595,11 @@ func (r *reader) addStored(text, kind, name string) {
 
 func (r *reader) storedPart() {
 	if r.trailing != nil && r.trailingData {
-		r.addStored(r.trailing.String(), gofastcore.StoredAfterEnd, "")
+		// The bytes after the end are decoded as they stand, not through
+		// put1: their control characters are left out here, as put1
+		// leaves them out of the text.
+		text, _ := withoutControls(r.trailing.String())
+		r.addStored(text, gofastcore.StoredAfterEnd, "")
 		r.cutBuf(atStore, "the text after the end of the document is cut at", r.trailing)
 	}
 	// Data after the closing brace is stated in a warning on the stored
@@ -1624,14 +1650,6 @@ func keptDatesMessage(n int) string {
 		return `1 date of a comment or of a tracked deletion is not a date that can be read; it is kept as written in the note's Attrs["date"]`
 	}
 	return strconv.Itoa(n) + ` dates of comments or of tracked deletions are not dates that can be read; they are kept as written in the notes' Attrs["date"]`
-}
-
-// controlsMessage says that n control characters were removed.
-func controlsMessage(n int) string {
-	if n == 1 {
-		return "1 control character with no meaning as text was removed from the text"
-	}
-	return strconv.Itoa(n) + " control characters with no meaning as text were removed from the text"
 }
 
 // trackedMessage words the tracked-changes warning, each count in the

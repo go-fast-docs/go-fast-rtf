@@ -211,7 +211,8 @@ func TestDOSCodePages(t *testing.T) {
 
 func TestUnicodeAndCodePages(t *testing.T) {
 	// 0x98 is undefined in code page 1251: the C1 control U+0098, as the
-	// WHATWG Encoding Standard has it, which the text conventions remove.
+	// WHATWG Encoding Standard has it, which the text conventions read as
+	// the windows-1252 character of that value (TestC1FromCodePages).
 	// 0xAA is undefined in 1253 (Greek), above the C1 range: U+FFFD.
 	src := `{\rtf1\ansi\ansicpg1251\deff0{\fonttbl{\f0 Arial;}{\f1\fcharset238 Arial CE;}{\f2\fcharset128 MS Mincho;}{\f3\fcharset161 Arial Greek;}}` +
 		`\pard \'cf\'f0\'e8\'e2\'e5\'f2 {\f1 \'b9\'e6} \uc1\u8364?\u-10179\'3f\u-8704\'3f {\uc2\u20013\'a4\'a4 z}\par` +

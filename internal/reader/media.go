@@ -102,12 +102,12 @@ type hlink struct {
 // href is where the hyperlink leads, as go-fast-msbin writes a shape's
 // pihlShape: the target, with "#place" for a place in it, or only
 // "#place" for a place in the document.
-func (h *hlink) href() string {
+func (h *hlink) href(r *reader) string {
 	if h == nil {
 		return ""
 	}
-	src := cleanText(h.src.String())
-	loc := strings.TrimPrefix(cleanText(h.loc.String()), "#")
+	src := r.cleanText(h.src.String())
+	loc := strings.TrimPrefix(r.cleanText(h.loc.String()), "#")
 	if loc != "" {
 		src += "#" + loc
 	}
@@ -370,7 +370,7 @@ func (r *reader) openSp(g *group) {
 	g.dest, g.buf = dWords, nil
 	g.onClose = func() {
 		r.sp = sp.prev
-		r.shapeProp(strings.TrimSpace(sp.name.String()), cleanText(sp.value.String()), sp.value, sp.hl)
+		r.shapeProp(strings.TrimSpace(sp.name.String()), r.cleanText(sp.value.String()), sp.value, sp.hl)
 	}
 }
 
@@ -392,7 +392,7 @@ func (r *reader) shapeProp(name, value string, buf *strbuf, hl *hlink) {
 		}
 	case name == "pihlShape":
 		// The shape's own hyperlink: its picture is a link (Image.Href).
-		if href := hl.href(); href != "" {
+		if href := hl.href(r); href != "" {
 			if r.pict != nil {
 				r.pict.href = href
 			} else if r.shape != nil {
@@ -701,7 +701,7 @@ func (r *reader) endPict(p *pict) {
 		// note where the block would stand (core's ImagesNone), the
 		// picture's own or, for a shape's picture, the shape's, which is
 		// known where the shape ends. No text, no note.
-		b := altNote(cleanText(p.alt), r.groupLoc(p.at))
+		b := altNote(r.cleanText(p.alt), r.groupLoc(p.at))
 		p.mark(&b)
 		if b.Text != "" {
 			r.cutBuf(atBody, altCut, p.altBuf)
@@ -747,7 +747,7 @@ func (r *reader) endPict(p *pict) {
 			img.Data = p.data
 		}
 	}
-	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: cleanText(p.alt), Image: img, Loc: r.groupLoc(p.at)}
+	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: r.cleanText(p.alt), Image: img, Loc: r.groupLoc(p.at)}
 	p.mark(&b)
 	if r.obj != nil {
 		// The picture an object shows (its \result): it names the
@@ -896,8 +896,8 @@ func (o *object) raw(data []byte, n int64) {
 }
 
 func (r *reader) endObject(o *object, loc gofastcore.Location) {
-	class := cleanText(o.class.String())
-	name := cleanText(o.name.String())
+	class := r.cleanText(o.class.String())
+	name := r.cleanText(o.name.String())
 	switch o.kind {
 	case "objlink", "objautlink":
 		r.external++

@@ -96,9 +96,11 @@ escapes and in raw 8-bit bytes alike; a lead byte and its trail byte may
 come in two escapes. Where a code page leaves a byte or a pair undefined,
 the decoding is the WHATWG Encoding Standard's: a byte 0x80 to 0x9F a
 single-byte code page leaves undefined is the C1 control of the same
-value, which the text conventions then remove (`text.control_characters_removed`);
+value, which the text conventions then read as the windows-1252 character
+of that value, or as U+FFFD where windows-1252 has none
+(`text.c1_read_as_windows_1252`, below);
 in 932, lead bytes 0xF0 to 0xF9 are U+E000 to U+E757 and byte 0x80 alone
-is U+0080; in 936, 0xAAA1 to 0xAFFE, 0xF8A1 to 0xFEFE and 0xA140 to 0xA7A0
+is U+0080, read the same way as the euro sign; in 936, 0xAAA1 to 0xAFFE, 0xF8A1 to 0xFEFE and 0xA140 to 0xA7A0
 are U+E000 to U+E765, and 0x80 is the euro sign. Any other byte or pair the
 table does not map, and a lead byte with no trail byte, are one U+FFFD each
 (a lead byte followed by an ASCII byte that makes no character with it is
@@ -203,7 +205,8 @@ one with text:
 | `input.trailing_data` | info | data follows the document's closing brace; the message gives how many bytes. Its text is in the stored part as `after_end`. On the document when there is no stored part to carry it |
 | `input.unread_content` | warning | content this version does not read: equations (`\mmath`, and equation objects); a form field outside a field, whose macros no note names ("field that runs a macro (what it runs)"); the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library, names it with the count: "2 equations" |
 | `input.stream_damaged` | warning | an embedded object's compound file could not be read to its end; what was read of its file is handed on. The message gives the number of objects |
-| `text.control_characters_removed` | info | control characters with no meaning as text (in `\'xx`, `\uN` or the bytes of the text) were removed, in the body or the metadata; the message gives the count. One in a level's `\leveltext` is left out of each label the library writes from it and counted for each. Raw line breaks in the source are not text and are not counted |
+| `text.control_characters_removed` | info | control characters with no meaning as text (in `\'xx`, `\uN` or the bytes of the text) were removed, in the body or the metadata; the message gives the count. One in a level's `\leveltext` is left out of each label the library writes from it and counted for each. Raw line breaks in the source are not text and are not counted. A code point from U+0080 to U+009F is not removed and not counted here (`text.c1_read_as_windows_1252`) |
+| `text.c1_read_as_windows_1252` | warning | code points from U+0080 to U+009F were read as the windows-1252 characters of their values (U+0080 as the euro sign, U+0092 as the right single quotation mark; U+0085 is the ellipsis, not a line end and not white space), and those of the five values windows-1252 leaves undefined (U+0081, U+008D, U+008F, U+0090, U+009D) were replaced by U+FFFD: the rule of the series (go-fast-core's README, Text conventions), by go-fast-core's `clean` and `blocktext`. None is removed. Such a code point is one written as `\uN` (`\u146?` for an apostrophe), or the one a byte 0x80 to 0x9F stands for where the code page of the text gives the byte no character (in windows-1252 the five above; `\'98` in 1251; `\'80` alone in 932) or, in ISO 8859-2 to 8859-8, 8859-10 and 8859-13 to 8859-15 (code pages 28592 to 28598, 28600 and 28603 to 28605), is a control of that standard, all 32 of them. A byte its code page gives a character (`\'80` to `\'9f` in windows-1252 but the five) is that character, as it always was, and is not counted. The same in every text the library gives: the body, table cells, labels (one in a level's `\leveltext` is counted for each label written from it), headers, notes, names, the metadata and the stored text. One warning on the body; the message, worded by go-fast-core as in every library, gives both counts |
 
 This library has no codes of its own. `rtf.unread_content` and `rtf.control_characters_removed`, before v0.2.0, are the two shared codes above; the Go names `WarnUnreadContent` and `WarnControlCharsRemoved`, deprecated since then, were removed after v0.4.3: use `gofastcore.WarnInputUnreadContent` and `gofastcore.WarnTextControlCharactersRemoved`.
 

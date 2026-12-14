@@ -388,10 +388,10 @@ func (r *reader) word(t *token.Token) {
 		g.buf, g.dest = b, dBody
 		g.onClose = func() {
 			if name == "atnid" {
-				r.atnID = cleanText(b.String())
+				r.atnID = r.cleanText(b.String())
 				r.atnIDCut = b
 			} else {
-				r.atnAuthor = cleanText(b.String())
+				r.atnAuthor = r.cleanText(b.String())
 				r.atnAuthorCut = b
 			}
 		}
@@ -401,7 +401,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.kind == flowNote {
-				f.date, f.dateKept = commentDate(b.String())
+				f.date, f.dateKept = r.commentDate(b.String())
 				r.cutBuf(atBody, "comment dates (\\atndate) are cut at", b)
 			}
 		}
@@ -429,7 +429,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.t.Len() == 0 && f.anchor == "" {
-				f.anchor = cleanText(b.String())
+				f.anchor = r.cleanText(b.String())
 				r.cutBuf(atBody, "bookmark names are cut at", b)
 			}
 		}
@@ -441,7 +441,7 @@ func (r *reader) word(t *token.Token) {
 		if n := len(r.fields); n > 0 {
 			fl := r.fields[n-1]
 			g.buf, g.dest = fl.instr, dBody
-			g.onClose = func() { fl.href = fieldHref(fl.instr.String()) }
+			g.onClose = func() { fl.href = r.fieldHref(fl.instr.String()) }
 		} else {
 			r.skipGroup()
 		}
@@ -559,7 +559,7 @@ func (r *reader) word(t *token.Token) {
 			b := newBuf(4096)
 			g.buf, g.dest = b, dBody
 			g.onClose = func() {
-				s := cleanText(b.String())
+				s := r.cleanText(b.String())
 				switch {
 				case name == "ffname":
 					ff.name = s
@@ -1064,7 +1064,7 @@ func (r *reader) docVar(g *group) {
 	g.dest, g.buf = dDocVar, nil
 	g.kids = []*strbuf{name, value}
 	g.onClose = func() {
-		n, v := cleanText(name.String()), cleanText(value.String())
+		n, v := r.cleanText(name.String()), r.cleanText(value.String())
 		kept := len(r.docvars) < maxStoredItems
 		if kept {
 			r.cutBuf(atStore, "document variable names are cut at", name)
@@ -1103,7 +1103,7 @@ func (r *reader) userProps(g *group) {
 	r.props, r.propDropped = r.props[:0], false
 	g.onClose = func() {
 		for _, p := range r.props {
-			n, v := cleanText(p[0].String()), cleanText(p[1].String())
+			n, v := r.cleanText(p[0].String()), r.cleanText(p[1].String())
 			kept := len(r.userprops) < maxStoredItems
 			if kept {
 				r.cutBuf(atStore, "custom property names are cut at", p[0])
