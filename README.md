@@ -51,6 +51,10 @@ input could not be read, `errors.Is` finds both `ErrMalformed` and the
 reader's own error; when the context is done, the error is the
 context's.
 
+The library sets no limit of time of its own: a program sets one by
+giving `Extract` a context with a deadline (`context.WithTimeout`), and
+a service that reads untrusted files must.
+
 ## How it maps
 
 A document has one part of kind `body`, part 1. When the file stores data it
@@ -287,7 +291,7 @@ gofastrtf -format markdown -exclude-display docs/
 
 `-format` (`json`, the default, `markdown` or `text`), `-images`,
 `-spans`, `-max-group-depth`, `-max-decoded-bytes`, `-max-text-bytes`,
-`-quiet`, `-o`, `-version`; `gofastrtf -h` lists them. An object
+`-timeout`, `-quiet`, `-o`, `-version`; `gofastrtf -h` lists them. An object
 embedded in a document is read if it is an RTF file; anything else is
 listed only (`child.unsupported`): the umbrella command `gofast` of [go-fast](https://github.com/go-fast-docs/go-fast) reads documents with files of other formats in them. The render
 flags are the same in every go-fast command and affect Markdown and text
@@ -304,6 +308,11 @@ only; JSON always has everything:
 
 Messages go to standard error; the exit status is 1 if a file could not be
 read.
+
+`-timeout` is the longest one file may take, with the files embedded in
+it (a duration such as `10s`; 30s by default, `0` for no limit): one
+that takes longer fails with a line that names it and the limit, nothing
+of it is written, and the next is read.
 
 ## Layout
 
