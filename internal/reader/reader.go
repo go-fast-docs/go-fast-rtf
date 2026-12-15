@@ -1198,7 +1198,7 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("pictures past it have no data, and embedded objects past it are listed and not read"))
 	}
 	if r.depthCut {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("groups nested deeper than %d levels were not read", r.cfg.MaxGroupDepth))
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("groups nested deeper than %d levels (Extractor.MaxGroupDepth) were not read", r.cfg.MaxGroupDepth))
 	}
 	if !r.cfg.DropBody { // else the body's blocks are the HTML's
 		r.cutWarnings(atBody, part.Warn)
