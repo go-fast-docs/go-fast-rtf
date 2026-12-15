@@ -1,1 +1,0 @@
-- **The warning of the limit on nested groups names its field**: "groups nested deeper than 1024 levels (Extractor.MaxGroupDepth) were not read". The line on standard error for such a file can then name the option that raises it, `-max-group-depth`. The text of that `limit.exceeded` changes; its code and the document do not.

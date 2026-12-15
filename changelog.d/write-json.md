@@ -1,2 +1,0 @@
-- **The command writes the JSON of a document as it goes, not made whole first** (go-fast-core's `Document.WriteJSON`). The JSON was made in a buffer beside the document, which for a large one took more memory than the document: a file of 44 MiB (62 MB of JSON) peaks at 124 MiB where it took 340. The bytes are the same.
-  - New `TestJSONWrittenInPieces`; it failed before the change.
