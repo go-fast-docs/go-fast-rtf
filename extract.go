@@ -136,7 +136,7 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 		return nil, fmt.Errorf("gofastrtf: not an RTF file: %w", gofastcore.ErrMalformed)
 	}
 
-	ctx, text := gofastcore.WithTextBudget(ctx, opts.Limits)
+	ctx, text := gofastcore.WithTextBudgetFor(ctx, opts.Limits, size)
 	defer text.Close()
 	ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, DefaultMaxDecodedBytes)
 	defer dec.Close()

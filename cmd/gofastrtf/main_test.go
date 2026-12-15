@@ -205,7 +205,8 @@ func TestSharedFlagHelp(t *testing.T) {
 		"-images string pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no block for a picture; its alternative text is kept as a note) (default \"meta\")",
 		"-spans report bold, italic and the like, and links, as spans",
 		"-max-decoded-bytes int bytes of picture and object data kept, and of encapsulated HTML, from a file and the files embedded in it (0: the default, 1 GiB; -1: no limit)",
-		"-max-text-bytes int bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)",
+		"-max-text-bytes int bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)",
+		"-timeout duration the longest one file may take, with the files embedded in it; one that takes longer fails, and the next is read (0: no limit) (default 30s)",
 		"-quiet say nothing about files that were read; failures are still reported",
 		"-version print the version and exit",
 	} {

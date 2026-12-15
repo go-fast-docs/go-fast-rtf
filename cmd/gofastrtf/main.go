@@ -46,7 +46,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		spans    = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans")
 		maxDepth = flags.Int("max-group-depth", 0, "how deeply groups may nest (0: the default, 1024; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "bytes of picture and object data kept, and of encapsulated HTML, from a file and the files embedded in it (0: the default, 1 GiB; -1: no limit)")
-		maxText  = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)")
+		maxText  = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)")
+		timeout  = flags.Duration("timeout", defaultTimeout, timeoutHelp)
 		quiet    = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version  = flags.Bool("version", false, "print the version and exit")
 	)
@@ -77,6 +78,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	if *format != "json" && *format != "markdown" && *format != "text" {
 		return fail("unknown format %q: json, markdown or text", *format)
+	}
+	if *timeout < 0 {
+		return fail("-timeout wants 0 (no limit) or more, not %v", *timeout)
 	}
 	opts := gofastcore.Options{Spans: *spans}
 	opts.Limits.MaxDecodedBytes, opts.Limits.MaxTextBytes = *maxBytes, *maxText
@@ -157,7 +161,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(inputs) == 1 {
 		jsonOpts = &gofastcore.JSONOptions{Indent: "  "}
 	}
-	var buf []byte // see jsonBufferLimit
 
 	written := 0
 	for _, path := range inputs {
@@ -167,14 +170,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		o := opts
 		o.Name = filepath.Base(path)
-		doc, err := extractor.ExtractFile(ctx, path, &o)
+		fctx, timed := startFile(ctx, *timeout)
+		doc, err := extractor.ExtractFile(fctx, path, &o)
+		err = timed(err)
 		if err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", path, err)
 			status = 1
 			continue
 		}
 		if !*quiet {
-			if note := doc.Remarks(); note != "" {
+			if note := doc.Remarks("-max-decoded-bytes", "-max-text-bytes", "-max-group-depth=Extractor.MaxGroupDepth"); note != "" {
 				fmt.Fprintf(stderr, "%s: %s\n", path, note)
 			}
 		}
@@ -194,13 +199,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				if len(docs) > 1 {
 					o = nil // one line per document
 				}
-				buf, err = d.AppendJSON(buf[:0], o)
-				if err == nil {
-					buf = append(buf, '\n')
-					_, err = w.Write(buf)
-				}
-				if cap(buf) > jsonBufferLimit {
-					buf = nil
+				if err = d.WriteJSON(w, o); err == nil {
+					err = w.WriteByte('\n')
 				}
 			case "markdown":
 				if i > 0 {
@@ -241,13 +241,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	return status
 }
-
-// jsonBufferLimit is the largest JSON buffer kept from one document to
-// the next. Each goroutine that writes JSON appends a document's JSON to a
-// buffer of its own, reused for every document it writes; a buffer larger
-// than this after a document is dropped, so that one huge document does
-// not hold its memory for the rest of the run.
-const jsonBufferLimit = 64 << 20 // 64 MiB
 
 // moduleVersion is the version this command was built from.
 func moduleVersion() string {
