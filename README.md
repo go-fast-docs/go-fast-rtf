@@ -222,7 +222,7 @@ This library has no codes of its own. `rtf.unread_content` and `rtf.control_char
 | Limit | Default | What it bounds |
 |---|---|---|
 | `Limits.MaxInputBytes` | 1 GiB | the file; larger is `ErrLimitExceeded` |
-| `Limits.MaxTextBytes` | 256 MiB (core) | text of blocks, cells, markers and link targets, with go-fast-core's costs (`BlockCost` for a block; for a table `RowCost` for each row, `CellCost` for each cell, the empty cells that make its rows a grid included, and `DetailCost` for each cell that has a link with `Options.Spans`), shared with embedded documents; the body is cut off at the limit with `limit.exceeded`, worded by core's `TextLimitMessage`: "the limit on text (Limits.MaxTextBytes) was reached; the document is cut off there" |
+| `Limits.MaxTextBytes` | 256 MiB and 8 times the size of the file (core) | text of blocks, cells, markers and link targets, with go-fast-core's costs (`BlockCost` for a block; for a table `RowCost` for each row, `CellCost` for each cell, the empty cells that make its rows a grid included, and `DetailCost` for each cell that has a link with `Options.Spans`), shared with embedded documents; the body is cut off at the limit with `limit.exceeded`, worded by core's `TextLimitMessage`: "the limit on text (Limits.MaxTextBytes) was reached; the document is cut off there" |
 | `Limits.MaxDecodedBytes` | 1 GiB | picture bytes kept with `ImagesData`, embedded object data and encapsulated HTML handed to `Options.Child`, shared with embedded documents; past it, pictures have no data and objects are listed, not read, with `limit.exceeded` worded by core's `DecodeLimitMessage`; encapsulated HTML past it is listed and not handed on (the RTF is read), with `limit.exceeded` on the document |
 | `Extractor.MaxGroupDepth` | 1024 | nesting of groups; deeper groups are not read, with `limit.exceeded` |
 | `Limits.MaxDepth` | 4 (core) | nesting of embedded documents; an object past it is listed with `limit.exceeded` (core's `ExtractChild`) |
@@ -313,6 +313,10 @@ read.
 it (a duration such as `10s`; 30s by default, `0` for no limit): one
 that takes longer fails with a line that names it and the limit, nothing
 of it is written, and the next is read.
+The default comes from measurement: on a Raspberry Pi 4 with 2 GB the slowest
+legitimate file that fitted in its memory took 23.8 s beside other work; a PDF
+report of 423 MB, read there with `GOMEMLIMIT=1000MiB`, took 36.7 s and needs
+a longer `-timeout` on such a board.
 
 ## Layout
 

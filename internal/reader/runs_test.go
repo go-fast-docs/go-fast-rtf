@@ -81,7 +81,7 @@ func TestRunsAsCharacters(t *testing.T) {
 	defer func() { charByChar = false }()
 	read := func(src []byte, opts *gofastcore.Options, perChar bool) []byte {
 		charByChar = perChar
-		ctx, text := gofastcore.WithTextBudget(context.Background(), opts.Limits)
+		ctx, text := gofastcore.WithTextBudgetFor(context.Background(), opts.Limits, 0)
 		defer text.Close()
 		ctx, dec := gofastcore.WithDecodeBudget(ctx, opts.Limits, 1<<30)
 		defer dec.Close()
