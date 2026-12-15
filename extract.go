@@ -103,6 +103,10 @@ func (e *Extractor) ExtractFile(ctx context.Context, path string, opts *gofastco
 //   - ErrLimitExceeded: the input is larger than Limits.MaxInputBytes.
 //   - ErrNoPartsSelected: Options.Parts does not select the body, which is
 //     part 1.
+//
+// When Extract fails because r could not be read, errors.Is finds both
+// ErrMalformed and r's own error; when ctx is done, the error is the
+// context's.
 func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts *gofastcore.Options) (*gofastcore.Document, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -122,7 +126,10 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	head := make([]byte, min(size, 64))
 	n, err := r.ReadAt(head, 0)
 	if err != nil && err != io.EOF {
-		return nil, fmt.Errorf("gofastrtf: %v: %w", err, gofastcore.ErrMalformed)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("gofastrtf: %w: %w", err, gofastcore.ErrMalformed)
 	}
 	start, ok := sniff(head[:n])
 	if !ok {
@@ -159,7 +166,7 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("gofastrtf: %v: %w", err, gofastcore.ErrMalformed)
+		return nil, fmt.Errorf("gofastrtf: %w: %w", err, gofastcore.ErrMalformed)
 	}
 	if html != nil {
 		if html.Source.Origin == nil {
@@ -194,7 +201,7 @@ func extractHTML(ctx context.Context, opts *gofastcore.Options, src io.Reader, d
 		if ctx.Err() != nil {
 			return nil, false, ctx.Err()
 		}
-		return nil, false, fmt.Errorf("gofastrtf: %v: %w", err, gofastcore.ErrMalformed)
+		return nil, false, fmt.Errorf("gofastrtf: %w: %w", err, gofastcore.ErrMalformed)
 	}
 	if !res.Found {
 		return nil, false, nil

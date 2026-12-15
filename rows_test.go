@@ -95,16 +95,30 @@ var rowFlows = []struct {
 	{"text box", [2]string{`\pard Text{\shp{\*\shpinst{\shptxt \pard Box\par`, `\pard End\par}}}\par`}},
 }
 
+// skipRows skips the tests of tables of millions of rows with -short, and
+// under the race detector: it makes them ten times slower, half a minute of
+// the suite, and has nothing to find in them, each table being read on
+// one goroutine. CI runs them, at both limits, in a step of their own
+// without it.
+func skipRows(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("reads tables of two million rows")
+	}
+	if limittest.Race {
+		t.Skip("reads tables of two million rows on one goroutine: run without -race")
+	}
+}
+
 // TestTableRowsCost checks that the rows of a table take RowCost each of
 // the text budget beyond their cells (go-fast-core's rule, limittest's
 // CheckRows): 2,097,152 rows of one empty cell, of one cell of one byte
 // and of no cell, under a limit of 4 and of 16 MiB, keep no more rows than
 // the limit holds and hold no more memory than the rule allows, in each
-// flow a table is read in. A row of no cell gives no row here.
+// flow a table is read in. A row of no cell gives no row here. It is not
+// run under the race detector (skipRows).
 func TestTableRowsCost(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads tables of two million rows")
-	}
+	skipRows(t)
 	limittest.CheckRows(t, "RTF table", func(r limittest.Rows, limit int64) (int, error) {
 		doc, err := readRows(t, rowsInput(r, bodyFlow, false), limit, false)
 		if err != nil {
@@ -147,11 +161,10 @@ var bodyFlow = [2]string{``, `\pard After\par`}
 
 // TestTableDetailsCost checks that a cell's detail, its link when spans
 // are read, takes DetailCost and its address beyond the cell
-// (limittest's CheckDetails).
+// (limittest's CheckDetails). It is not run under the race detector
+// (skipRows).
 func TestTableDetailsCost(t *testing.T) {
-	if testing.Short() {
-		t.Skip("reads tables of two million cells")
-	}
+	skipRows(t)
 	limittest.CheckDetails(t, "RTF table of links", func(r limittest.Rows, limit int64) ([]*gofastcore.Table, error) {
 		doc, err := readRows(t, rowsInput(r, bodyFlow, true), limit, true)
 		if err != nil {

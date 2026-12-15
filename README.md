@@ -45,9 +45,11 @@ it), then the RTF is read from the start.
 The format is decided from the content: the file must begin, after white
 space or a byte order mark, with `{\rtf`. Anything else is `ErrMalformed`.
 A read that fails (an error of the `io.ReaderAt` other than `io.EOF`),
-at the first byte or anywhere after it, is returned too, with its
-message, wrapping `ErrMalformed`; a file that ends early is not an
-error (`input.repaired`).
+at the first byte or anywhere after it, is an error too; a file that
+ends early is not (`input.repaired`). When `Extract` fails because its
+input could not be read, `errors.Is` finds both `ErrMalformed` and the
+reader's own error; when the context is done, the error is the
+context's.
 
 ## How it maps
 
