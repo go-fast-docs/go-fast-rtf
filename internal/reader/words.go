@@ -6,6 +6,8 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-rtf/internal/nfc"
 	"github.com/go-fast-docs/go-fast-rtf/internal/token"
 )
 
@@ -377,10 +379,6 @@ func (r *reader) word(t *token.Token) {
 		if g.flow != nil && g.flow.kind == flowFootnote {
 			g.flow.autoMark = true
 		}
-	case "ftnnar", "ftnnalc", "ftnnauc", "ftnnrlc", "ftnnruc":
-		r.ftnFmt = numberFormat(name[4:])
-	case "aftnnar", "aftnnalc", "aftnnauc", "aftnnrlc", "aftnnruc":
-		r.endFmt = numberFormat(name[5:])
 	case "annotation":
 		r.noteFlow(g, flowNote)
 	case "atnid", "atnauthor":
@@ -388,10 +386,10 @@ func (r *reader) word(t *token.Token) {
 		g.buf, g.dest = b, dBody
 		g.onClose = func() {
 			if name == "atnid" {
-				r.atnID = cleanText(b.String())
+				r.atnID = r.cleanText(b.String())
 				r.atnIDCut = b
 			} else {
-				r.atnAuthor = cleanText(b.String())
+				r.atnAuthor = r.cleanText(b.String())
 				r.atnAuthorCut = b
 			}
 		}
@@ -401,7 +399,8 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.kind == flowNote {
-				f.date, f.dateKept = commentDate(b.String())
+				r.given(b)
+				f.date, f.dateKept = r.commentDate(b.String())
 				r.cutBuf(atBody, "comment dates (\\atndate) are cut at", b)
 			}
 		}
@@ -429,7 +428,7 @@ func (r *reader) word(t *token.Token) {
 		f := g.flow
 		g.onClose = func() {
 			if f != nil && f.t.Len() == 0 && f.anchor == "" {
-				f.anchor = cleanText(b.String())
+				f.anchor = r.bufText(b)
 				r.cutBuf(atBody, "bookmark names are cut at", b)
 			}
 		}
@@ -441,7 +440,7 @@ func (r *reader) word(t *token.Token) {
 		if n := len(r.fields); n > 0 {
 			fl := r.fields[n-1]
 			g.buf, g.dest = fl.instr, dBody
-			g.onClose = func() { fl.href = fieldHref(fl.instr.String()) }
+			g.onClose = func() { fl.href = r.fieldHref(fl.instr.String()) }
 		} else {
 			r.skipGroup()
 		}
@@ -559,7 +558,7 @@ func (r *reader) word(t *token.Token) {
 			b := newBuf(4096)
 			g.buf, g.dest = b, dBody
 			g.onClose = func() {
-				s := cleanText(b.String())
+				s := r.bufText(b)
 				switch {
 				case name == "ffname":
 					ff.name = s
@@ -590,6 +589,16 @@ func (r *reader) word(t *token.Token) {
 			}
 		} else {
 			r.skipGroup()
+		}
+	default:
+		// The number format of footnotes (\ftnnar, \ftnnchi, ...) and of
+		// endnotes (\aftnnrlc, ...).
+		if format, endnote, ok := nfc.NoteFormat(name); ok {
+			if endnote {
+				r.endFmt = format
+			} else {
+				r.ftnFmt = format
+			}
 		}
 	}
 }
@@ -789,20 +798,6 @@ func (r *reader) par(g *group) {
 	case g.flow != nil && g.dest == dBody:
 		g.flow.endPara(g.para())
 	}
-}
-
-func numberFormat(s string) string {
-	switch s {
-	case "alc":
-		return "alpha"
-	case "auc":
-		return "ALPHA"
-	case "rlc":
-		return "roman"
-	case "ruc":
-		return "ROMAN"
-	}
-	return "arabic"
 }
 
 func (r *reader) fontWord(name string, v int32) {
@@ -1005,6 +1000,9 @@ func (r *reader) noteFlow(g *group, kind flowKind) {
 		}
 		if f.author == "" {
 			f.author = r.atnID
+			r.given(r.atnIDCut)
+		} else {
+			r.given(r.atnAuthorCut)
 		}
 		r.cutBuf(atBody, "comment authors are cut at", cut)
 		r.atnAuthor, r.atnID, r.atnAuthorCut, r.atnIDCut = "", "", nil, nil
@@ -1039,12 +1037,12 @@ func (r *reader) endNote(f *flow, parent *flow) {
 		if f.endnote {
 			r.endNum++
 			if len(out) > 0 {
-				out[0].Marker = formatNumber(r.endNum, r.endFmt)
+				out[0].Marker = r.noteNumber(r.endNum, r.endFmt)
 			}
 		} else {
 			r.ftnNum++
 			if len(out) > 0 {
-				out[0].Marker = formatNumber(r.ftnNum, r.ftnFmt)
+				out[0].Marker = r.noteNumber(r.ftnNum, r.ftnFmt)
 			}
 		}
 	}
@@ -1059,12 +1057,24 @@ func (r *reader) endNote(f *flow, parent *flow) {
 	}
 }
 
+// noteNumber writes the number n of a footnote or an endnote in the
+// document's format for them, by go-fast-core's numbering, as
+// go-fast-ooxml writes a note's number. A format the numbering does not
+// know is written in decimal, and counted
+// (text.numbering_format_unknown).
+func (r *reader) noteNumber(n int, format string) string {
+	if !numbering.Known(format) {
+		r.unknownFormats.Add(format, 1)
+	}
+	return numbering.FormatNumber(n, format)
+}
+
 func (r *reader) docVar(g *group) {
 	name, value := newBuf(maxPropName), newBuf(maxPropValue)
 	g.dest, g.buf = dDocVar, nil
 	g.kids = []*strbuf{name, value}
 	g.onClose = func() {
-		n, v := cleanText(name.String()), cleanText(value.String())
+		n, v := r.bufText(name), r.bufText(value)
 		kept := len(r.docvars) < maxStoredItems
 		if kept {
 			r.cutBuf(atStore, "document variable names are cut at", name)
@@ -1103,7 +1113,7 @@ func (r *reader) userProps(g *group) {
 	r.props, r.propDropped = r.props[:0], false
 	g.onClose = func() {
 		for _, p := range r.props {
-			n, v := cleanText(p[0].String()), cleanText(p[1].String())
+			n, v := r.bufText(p[0]), r.bufText(p[1])
 			kept := len(r.userprops) < maxStoredItems
 			if kept {
 				r.cutBuf(atStore, "custom property names are cut at", p[0])

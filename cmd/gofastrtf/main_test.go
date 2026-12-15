@@ -186,3 +186,31 @@ func TestExcludeDisplayFlag(t *testing.T) {
 		t.Errorf("=unknown: stderr %q does not list the reasons", errOut.String())
 	}
 }
+
+// The help of a flag the go-fast commands share is the same sentence in
+// each of them, but for what is the format's own. These are the
+// sentences of the flags this command shares; a change here is a change
+// to make in the other commands. -max-decoded-bytes is this format's own
+// in what it counts: an RTF file is not compressed, and the bytes the
+// limit bounds are those of pictures, objects and encapsulated HTML.
+func TestSharedFlagHelp(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"-h"}, &out, &errOut); code != 0 {
+		t.Fatalf("status %d: %s", code, errOut.String())
+	}
+	help := strings.Join(strings.Fields(errOut.String()), " ")
+	for _, want := range []string{
+		"-format string what to print: json, markdown or text (default \"json\")",
+		"-o string write to this file instead of standard output",
+		"-images string pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no block for a picture; its alternative text is kept as a note) (default \"meta\")",
+		"-spans report bold, italic and the like, and links, as spans",
+		"-max-decoded-bytes int bytes of picture and object data kept, and of encapsulated HTML, from a file and the files embedded in it (0: the default, 1 GiB; -1: no limit)",
+		"-max-text-bytes int bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB; -1: no limit)",
+		"-quiet say nothing about files that were read; failures are still reported",
+		"-version print the version and exit",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("the help has no %q", want)
+		}
+	}
+}

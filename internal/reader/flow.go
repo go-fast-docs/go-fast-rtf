@@ -83,11 +83,21 @@ type flow struct {
 	date      string
 }
 
-func appendRune(b []byte, c rune) []byte {
-	if s := gofastcore.Ligature(c); s != "" {
-		return append(b, s...)
+// appendRune appends c as text that is kept holds it, and returns what
+// writing it counted: a ligature is written as its letters, and a code
+// point from U+0080 to U+009F as go-fast-core's clean writes it, the
+// windows-1252 character of its value, or U+FFFD where windows-1252 has
+// none. It is written so here, and not when the text is cleaned at its
+// end, so that a bound on the text is a bound on what is written, which
+// may be a byte longer than the code point.
+func appendRune(b []byte, c rune) ([]byte, clean.Counts) {
+	if c >= 0x80 && c < 0xA0 {
+		return clean.AppendCounts(b, []byte{0xC2, byte(c)}, clean.Verbatim)
 	}
-	return utf8.AppendRune(b, c)
+	if s := gofastcore.Ligature(c); s != "" {
+		return append(b, s...), clean.Counts{}
+	}
+	return utf8.AppendRune(b, c), clean.Counts{}
 }
 
 // add appends one character with the properties of group g.
@@ -108,7 +118,9 @@ func (f *flow) add(c rune, g *group) {
 			f.delFull = true
 			f.delLost += int64(n)
 		} else {
-			f.del = appendRune(f.del, c)
+			var n clean.Counts
+			f.del, n = appendRune(f.del, c)
+			r.c1.Add(n)
 		}
 		return
 	}
@@ -234,7 +246,7 @@ func (f *flow) flushDel() {
 	if len(f.del) == 0 {
 		return
 	}
-	text := cleanText(string(f.del))
+	text := f.r.cleanBytes(f.del)
 	lost := f.delLost
 	f.del, f.delLost, f.delFull = f.del[:0], 0, false
 	if lost > 0 { // even when what was kept is only white space
@@ -282,23 +294,34 @@ func (f *flow) endPara(p para) { f.endParaAt(p, tableLevel(p)) }
 func (f *flow) endParaAt(p para, level int) {
 	f.flushDel()
 	text, spans, hidden := f.t.Finish()
+	f.counts()
 	marker := ""
 	hasMarker := f.marker != nil
 	if hasMarker {
-		marker = cleanMarker(f.marker.String())
+		f.r.given(f.marker)
+		marker = f.r.cleanMarker(f.marker.String())
 		f.r.cutBuf(atBody, "list markers (\\listtext, \\pntext) are cut at", f.marker)
 	}
 	// Every paragraph of a list counts in it, as Word counts it; where
 	// the file gives no \listtext, the label is computed from the list's
 	// definition, as go-fast-ooxml and go-fast-msbin compute Word's. An
 	// empty paragraph counts and gives no block (below).
+	// labelled says the block's label is one written here, whose numbers
+	// in a format not known are counted: where the label is then not
+	// given, they are taken back (labelNotGiven).
+	labelled := false
 	if p.ls > 0 {
-		if label, ok := f.r.listLabel(p); ok && !hasMarker && label != "" && text != "" {
+		label, ok := f.r.listLabel(p)
+		if labelled = ok && !hasMarker && label != "" && text != ""; !labelled {
+			f.r.labelNotGiven()
+		} else {
 			// A control character the level's \leveltext gives is left
-			// out of the label, as cleanMarker leaves it out of a
-			// \listtext, and counted as one left out of the text is.
-			f.r.removed += controls(label)
-			marker, hasMarker = cleanMarker(label), true
+			// out of the label and counted, as put1 leaves one out of a
+			// \listtext and of the text; a code point from U+0080 to
+			// U+009F is read as its windows-1252 character, as there
+			// (cleanText).
+			label = f.r.dropControls(label)
+			marker, hasMarker = f.r.cleanMarker(label), true
 		}
 	}
 	if level > 0 {
@@ -329,7 +352,12 @@ func (f *flow) endParaAt(p para, level int) {
 		// numbered paragraph.
 		switch {
 		case text != "":
-			f.emit(f.r.paraBlock(f, p, text, spans, hidden, marker, hasMarker))
+			b := f.r.paraBlock(f, p, text, spans, hidden, marker, hasMarker)
+			if labelled && b.Marker == "" {
+				// A title or a subtitle, which has no label.
+				f.r.labelNotGiven()
+			}
+			f.emit(b)
 		case !hasMarker && f.inBody() && f.r.paraRule(p):
 			// An empty paragraph in a style named Horizontal Line: the
 			// style declares a break (core's KindOfStyle).
@@ -630,7 +658,7 @@ func (f *flow) emitLater(list []later) {
 		switch {
 		case l.s == nil:
 			f.emit(l.b)
-		case f.keeper() != nil && (l.s.cost == 0 || f.r.hold(l.s.cost)):
+		case f.keeper() != nil && (l.s.cost == 0 || f.r.hold(int64(l.s.cost))):
 			k := f.keeper()
 			k.cost += l.s.cost
 			k.members = append(k.members, member{at: len(k.boxed), s: l.s, boxed: true, parent: f.parent})
@@ -649,6 +677,7 @@ func (f *flow) end() {
 	f.finishTables()
 	f.emitLater(f.after)
 	f.after = f.after[:0]
+	f.counts()
 }
 
 // merge ends a footnote or comment flow and returns its text as one block,
@@ -682,41 +711,83 @@ func (f *flow) merge() (text string, spans []gofastcore.Span, hidden gofastcore.
 	return text, spans, hidden, loc, rest
 }
 
-// cleanText removes what may not be in extracted text and trims it.
-func cleanText(s string) string {
-	var b strings.Builder
-	for _, c := range s {
-		if c < 0x20 && c != '\t' && c != '\n' || c >= 0x7F && c < 0xA0 {
-			continue
-		}
-		if c == utf8.RuneError {
-			b.WriteRune(c)
-			continue
-		}
-		if l := gofastcore.Ligature(c); l != "" {
-			b.WriteString(l)
-			continue
-		}
-		b.WriteRune(c)
-	}
-	return strings.TrimSpace(b.String())
+// counts takes what the flow's text builder counted while it cleaned the
+// text (go-fast-core's blocktext) into the reader's counts, which the
+// document's warnings give.
+func (f *flow) counts() {
+	t := &f.t
+	f.r.removed += t.Removed
+	f.r.c1.Mapped += t.Mapped
+	f.r.c1.Replaced += t.Replaced
+	t.Removed, t.Mapped, t.Replaced = 0, 0, 0
 }
 
-// controls counts the control characters of s that cleanText leaves out.
-func controls(s string) int {
-	n := 0
-	for _, c := range s {
-		if c < 0x20 && c != '\t' && c != '\n' || c >= 0x7F && c < 0xA0 {
-			n++
-		}
+// cleanText gives s as text of the output, by go-fast-core's clean, as
+// every library of the series cleans prose: trimmed, its ligatures
+// written as letters, the control characters with no meaning as text
+// removed, and a code point from U+0080 to U+009F read as the
+// windows-1252 character of its value. What that removed, read so and
+// replaced is counted for the document's warnings.
+func (r *reader) cleanText(s string) string {
+	return r.cleanBytes([]byte(s))
+}
+
+// bufText is cleanText for the text of b, which is given: what writing it
+// counted is taken into the document's counts.
+func (r *reader) bufText(b *strbuf) string {
+	r.given(b)
+	return r.cleanText(b.String())
+}
+
+// given takes what writing the text of b counted into the document's
+// counts, once: its text is given.
+func (r *reader) given(b *strbuf) {
+	if b != nil {
+		r.c1.Add(b.n)
+		b.n = clean.Counts{}
 	}
-	return n
+}
+
+// cleanBytes is cleanText for bytes.
+func (r *reader) cleanBytes(b []byte) string {
+	s, n := clean.StringCounts(b, clean.Prose)
+	r.removed += n.Removed
+	r.c1.Mapped += n.Mapped
+	r.c1.Replaced += n.Replaced
+	return s
+}
+
+// dropControls leaves out of s the control characters put1 leaves out
+// of the text, and counts them with those: for text that did not come
+// through put1, a label written from a level's \leveltext.
+func (r *reader) dropControls(s string) string {
+	s, n := withoutControls(s)
+	r.removed += n
+	return s
+}
+
+// withoutControls is s without the control characters put1 leaves out of
+// the text (the C0 controls but tab and line feed, and U+007F), and their
+// number.
+func withoutControls(s string) (string, int) {
+	drop := func(c rune) bool { return c < 0x20 && c != '\t' && c != '\n' || c == 0x7F }
+	if strings.IndexFunc(s, drop) < 0 {
+		return s, 0
+	}
+	n := 0
+	return strings.Map(func(c rune) rune {
+		if drop(c) {
+			n++
+			return -1
+		}
+		return c
+	}, s), n
 }
 
 // cleanMarker makes a list marker of the text of \listtext: what is left
 // once the tab that ends it and surrounding space are gone.
-func cleanMarker(s string) string {
-	s = strings.ReplaceAll(cleanText(s), "\t", " ")
+func (r *reader) cleanMarker(s string) string {
+	s = strings.ReplaceAll(r.cleanText(s), "\t", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	return strings.TrimSpace(s)
 }
@@ -777,6 +848,11 @@ type table struct {
 	rowFrom, rowTo int64
 	rowHas         bool
 	rowLocs        []gofastcore.Location
+	// cols is the number of cells of the widest row kept, cells that of
+	// the cells of the rows kept, and fill that of the empty cells that
+	// make the rows a grid of cols columns, whose cost is held (endRow).
+	cols        int
+	cells, fill int64
 }
 
 // place widens the table's place and its row's to [from, to).
@@ -837,20 +913,40 @@ func (f *flow) endRow(level int) {
 		f.r.cutItems(atBody, "table rows past %d in one table were not read", maxRows)
 		return
 	}
-	cost := 0
+	// What the row takes of the text budget by go-fast-core's rule, as
+	// blockCost counts it when the table is added: RowCost, CellCost and
+	// its text for each cell, and DetailCost and the address for a cell
+	// that has a link, which is its detail. The outermost table is given
+	// as a grid (table.block): every row has as many cells as the widest,
+	// and the empty cells that fill it are cells of the table, which cost
+	// CellCost each. They are held here, where a row makes them: a row
+	// wider than those before it for each of them, a narrower one for
+	// itself, so that one wide row and many narrow ones hold what the
+	// grid of them takes before it is made.
+	cost := int64(gofastcore.RowCost)
 	for _, c := range t.cur {
-		cost += gofastcore.CellCost + len(c.text) + len(c.href)
+		cost += int64(gofastcore.CellCost + len(c.text))
+		if c.href != "" {
+			cost += int64(gofastcore.DetailCost + len(c.href))
+		}
+	}
+	cols, fill := t.cols, int64(0)
+	if level == 1 {
+		cols = max(cols, len(t.cur))
+		fill = int64(cols)*int64(len(t.rows)+1) - t.cells - int64(len(t.cur))
+		cost += (fill - t.fill) * gofastcore.CellCost
 	}
 	if !f.r.hold(cost) {
 		// The rows before this one are kept; reading ends here.
 		t.cur = t.cur[:0]
 		return
 	}
+	t.cols, t.fill, t.cells = cols, fill, t.cells+int64(len(t.cur))
 	def := f.def(level)
 	ri := len(t.rows)
 	row := make([]string, len(t.cur))
 	for i, c := range t.cur {
-		row[i] = cleanText(string(c.text))
+		row[i] = f.r.cleanBytes(c.text)
 		if c.hidden != 0 && row[i] != "" {
 			t.hidden = append(t.hidden, gofastcore.DisplayCells{Row: ri, Col: i, RowSpan: 1, ColSpan: 1, Display: c.hidden})
 		}

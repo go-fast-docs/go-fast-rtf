@@ -80,8 +80,8 @@ func noteDate(v int32) (date string, kept bool) {
 // commentDate reads the date of a comment (\atndate), a packed date
 // written in decimal, as noteDate reads a deletion's: text that is not a
 // number of 32 bits, or whose number is not a date, is kept as written.
-func commentDate(text string) (date string, kept bool) {
-	text = cleanText(text)
+func (r *reader) commentDate(text string) (date string, kept bool) {
+	text = r.cleanText(text)
 	if text == "" {
 		return "", false
 	}
@@ -94,44 +94,6 @@ func commentDate(text string) (date string, kept bool) {
 		return text, true
 	}
 	return iso, false
-}
-
-// formatNumber writes a note number in the document's numbering format.
-func formatNumber(n int, format string) string {
-	switch format {
-	case "roman", "ROMAN":
-		s := roman(n)
-		if format == "ROMAN" {
-			return strings.ToUpper(s)
-		}
-		return s
-	case "alpha", "ALPHA":
-		s := ""
-		for m := n; m > 0; m = (m - 1) / 26 {
-			s = string(rune('a'+(m-1)%26)) + s
-		}
-		if format == "ALPHA" {
-			return strings.ToUpper(s)
-		}
-		return s
-	}
-	return strconv.Itoa(n)
-}
-
-func roman(n int) string {
-	if n <= 0 || n >= 4000 {
-		return strconv.Itoa(n)
-	}
-	vals := []int{1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1}
-	syms := []string{"m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"}
-	var b strings.Builder
-	for i, v := range vals {
-		for n >= v {
-			b.WriteString(syms[i])
-			n -= v
-		}
-	}
-	return b.String()
 }
 
 // Metadata.
@@ -224,7 +186,7 @@ func (r *reader) metadata() {
 	get := func(name string) string {
 		if b, ok := r.info[name]; ok {
 			r.cutBuf(atDoc, "metadata items (\\info) are cut at", b)
-			return cleanText(strings.ReplaceAll(b.String(), "\n", " "))
+			return strings.ReplaceAll(r.bufText(b), "\n", " ")
 		}
 		return ""
 	}
@@ -270,7 +232,7 @@ func (r *reader) metadata() {
 		}
 	}
 	if r.generator != nil {
-		gen := strings.TrimSpace(strings.TrimSuffix(cleanText(r.generator.String()), ";"))
+		gen := strings.TrimSpace(strings.TrimSuffix(r.bufText(r.generator), ";"))
 		// The program that wrote the file is metadata only (core's
 		// README, the stored kinds), as every go-fast library gives it.
 		m.Application = gen
@@ -344,7 +306,7 @@ func (r *reader) openField(g *group) {
 	at := g.at
 	g.onClose = func() {
 		r.fields = r.fields[:len(r.fields)-1]
-		code := cleanText(strings.ReplaceAll(f.instr.String(), "\n", " "))
+		code := strings.ReplaceAll(r.bufText(f.instr), "\n", " ")
 		r.cutBuf(atBody, "field instructions are cut at", f.instr)
 		nested := f.inInstr && f.parent != nil
 		if nested && f.form != nil && f.parent.form == nil {
@@ -564,7 +526,7 @@ func (r *reader) openEntry(g *group, name string) {
 			return
 		}
 		r.cutBuf(atBody, "index and table-of-contents entries are cut at", b)
-		text := cleanText(strings.ReplaceAll(b.String(), "\n", " "))
+		text := strings.ReplaceAll(r.bufText(b), "\n", " ")
 		if text == "" {
 			return
 		}
@@ -638,7 +600,7 @@ func fieldWords(code string) []string {
 }
 
 // fieldHref is where a HYPERLINK field links to.
-func fieldHref(code string) string {
+func (r *reader) fieldHref(code string) string {
 	words := fieldWords(code)
 	if len(words) == 0 || !strings.EqualFold(words[0], "HYPERLINK") {
 		return ""
@@ -663,5 +625,5 @@ func fieldHref(code string) string {
 	if anchor = strings.TrimPrefix(anchor, "#"); anchor != "" {
 		url += "#" + anchor
 	}
-	return cleanText(url)
+	return r.cleanText(url)
 }

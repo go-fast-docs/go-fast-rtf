@@ -105,7 +105,7 @@ func (r *reader) listWord(g *group, name string, v int32, has bool) {
 		}
 	case "levelnfc", "levelnfcn":
 		if lv := r.curLevel; lv != nil {
-			lv.Format = nfcFormat(v)
+			lv.Format = numbering.FormatOfCode(int(v))
 		}
 	case "levelstartat":
 		if lv := r.curLevel; lv != nil {
@@ -277,41 +277,6 @@ func (r *reader) levelRune(c rune) {
 	}
 }
 
-// nfcFormat names a number format code (\levelnfc, Word's MSONFC) as the
-// numbering knows it; one it does not know is decimal, as go-fast-msbin
-// names the same codes in a .doc file.
-func nfcFormat(nfc int32) string {
-	switch nfc {
-	case 0:
-		return "decimal"
-	case 1:
-		return "upperRoman"
-	case 2:
-		return "lowerRoman"
-	case 3:
-		return "upperLetter"
-	case 4:
-		return "lowerLetter"
-	case 5:
-		return "ordinal"
-	case 6:
-		return "cardinalText"
-	case 7:
-		return "ordinalText"
-	case 9:
-		return "chicago"
-	case 18:
-		return "decimalEnclosedCircle"
-	case 22:
-		return "decimalZero"
-	case 23:
-		return "bullet"
-	case 255:
-		return "none"
-	}
-	return "decimal"
-}
-
 // symbolName is the name of a symbol font, which label.Bullet reads, or
 // "" for an ordinary font.
 func symbolName(f symbol.Font) string {
@@ -332,7 +297,9 @@ func symbolName(f symbol.Font) string {
 
 // listLabel advances the list of a paragraph with properties p (\ls,
 // \ilvl) and returns its label, as Word numbers it; ok is false where the
-// list or the level is not defined.
+// list or the level is not defined. A number of the label whose format the
+// numbering does not know is written in decimal and counted
+// (reader.unknownFormats); labelNotGiven takes it back.
 func (r *reader) listLabel(p para) (marker string, ok bool) {
 	if p.ls <= 0 || p.ilvl < 0 || p.ilvl >= numbering.MaxLevels {
 		return "", false
@@ -340,6 +307,16 @@ func (r *reader) listLabel(p para) (marker string, ok bool) {
 	r.lists.Language = r.listLanguage(p)
 	marker, _, ok = r.num.Next(r.lists, int(p.ls), int(p.ilvl))
 	return marker, ok
+}
+
+// labelNotGiven takes back, from the numbers written in decimal for a
+// format not known, those of the label listLabel returned last: the label
+// is not given (the paragraph has a label of the file's, or no text), and
+// only the numbers of labels given are counted.
+func (r *reader) labelNotGiven() {
+	for _, format := range r.num.LastUnknown() {
+		r.unknownFormats.Add(format, -1)
+	}
 }
 
 // keepLangs keeps, in m under id, the languages the levels of a list or
