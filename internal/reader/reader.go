@@ -369,7 +369,7 @@ type reader struct {
 	sawImage        bool
 	pictN           int
 	textCut, decCut bool
-	marks           picture.Marks // the pictures that are cropped
+	marks           picture.Marks // the pictures that are cropped, or JPEGs of printing inks
 	storeCut        bool          // the text limit was reached in the stored data; no more is added
 	// held is the cost of the blocks and table rows read but not yet
 	// added, since the last paragraph of the body ended; stop is set when

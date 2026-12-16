@@ -2,8 +2,10 @@ package gofastrtf
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -11,6 +13,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-fast-docs/go-fast-core"
@@ -240,6 +243,70 @@ func TestPictureInLastPart(t *testing.T) {
 			t.Errorf("%d workers: %d rows of %d", workers, len(rows), len(rows[0]))
 		}
 	}
+}
+
+// TestPictureNames: a name this library gives, pict-N, cannot end like the
+// pixels or the position of a picture, so that none has "-r0" after it
+// and no two pictures have one name.
+func TestPictureNames(t *testing.T) {
+	var body strings.Builder
+	for i := range 300 {
+		crop := ""
+		if i%2 == 1 {
+			crop = `\piccropl500`
+		}
+		fmt.Fprintf(&body, `\pard a {\pict\picw400\pich200\picwgoal1000\pichgoal500%s\pngblip %x}\par`+"\n", crop, grid{"abcd", "efgh"}.png(t))
+	}
+	seen := map[string]bool{}
+	for i, img := range images(extract(t, wrap(body.String()), &gofastcore.Options{Images: gofastcore.ImagesMeta})) {
+		want := fmt.Sprintf("pict-%d", i+1)
+		if i%2 == 1 {
+			want += "-crop2-0-2-2"
+		}
+		if img.ID != want || seen[img.ID] {
+			t.Errorf("picture %d is %s, want %s", i+1, img.ID, want)
+		}
+		seen[img.ID] = true
+	}
+	if len(seen) != 300 {
+		t.Errorf("%d names", len(seen))
+	}
+}
+
+// TestPictureAsShownCancelled: the end of the context while a picture is
+// cropped ends the reading.
+func TestPictureAsShownCancelled(t *testing.T) {
+	big := make(grid, 600)
+	for y := range big {
+		big[y] = strings.Repeat("abcdefgh", 100)
+	}
+	file := wrap(fmt.Sprintf(`\pard a {\pict\picw400\pich200\picwgoal1000\pichgoal500\piccropl500\pngblip %x}\par`, big.png(t)))
+	opts := &gofastcore.Options{Images: gofastcore.ImagesData, Workers: 1}
+	ctx := &countedContext{Context: t.Context(), after: 1 << 30}
+	if _, err := Extract(ctx, strings.NewReader(file), int64(len(file)), opts); err != nil {
+		t.Fatal(err)
+	}
+	// The last looks are those of the writing of the picture.
+	for _, left := range []int64{3, 10} {
+		ended := &countedContext{Context: t.Context(), after: ctx.n.Load() - left}
+		if _, err := Extract(ended, strings.NewReader(file), int64(len(file)), opts); !errors.Is(err, context.Canceled) {
+			t.Errorf("ended %d looks before the end: %v", left, err)
+		}
+	}
+}
+
+// countedContext ends after a number of looks at it (Err).
+type countedContext struct {
+	context.Context
+	n     atomic.Int64
+	after int64
+}
+
+func (c *countedContext) Err() error {
+	if c.n.Add(1) > c.after {
+		return context.Canceled
+	}
+	return nil
 }
 
 // TestPictureInks: a JPEG of four inks is given as an RGB JPEG, also where

@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/go-fast-docs/go-fast-core"
+	"github.com/go-fast-docs/go-fast-core/imagefile"
 	"github.com/go-fast-docs/go-fast-rtf"
 )
 
@@ -42,8 +43,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var (
 		format   = flags.String("format", "json", "what to print: json, markdown or text")
 		output   = flags.String("o", "", "write to this file instead of standard output")
-		images   = flags.String("images", "meta", "pictures: meta (a block for each, with its place, size and alternative text), data (their bytes too) or none (no block for a picture; its alternative text is kept as a note)")
-		spans    = flags.Bool("spans", false, "report bold, italic and the like, and links, as spans")
 		maxDepth = flags.Int("max-group-depth", 0, "how deeply groups may nest (0: the default, 1024; -1: no limit)")
 		maxBytes = flags.Int64("max-decoded-bytes", 0, "bytes of picture and object data kept, and of encapsulated HTML, from a file and the files embedded in it (0: the default, 1 GiB; -1: no limit)")
 		maxText  = flags.Int64("max-text-bytes", 0, "bytes of text a document and the files embedded in it may hold (0: the default, 256 MiB and 8 times the size of the file; -1: no limit)")
@@ -51,7 +50,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		quiet    = flags.Bool("quiet", false, "say nothing about files that were read; failures are still reported")
 		version  = flags.Bool("version", false, "print the version and exit")
 	)
-	// The render flags shared by every go-fast command (go-fast-core's README, "Commands").
+	// The flags shared by every go-fast command (go-fast-core's README, "Commands").
+	gofastcore.AddSpansFlag(flags, "")
+	pictures := imagefile.AddFlags(flags, "")
 	renderFlags := gofastcore.AddRenderFlags(flags)
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: gofastrtf [flags] file-or-directory...")
@@ -82,18 +83,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *timeout < 0 {
 		return fail("-timeout wants 0 (no limit) or more, not %v", *timeout)
 	}
-	opts := gofastcore.Options{Spans: *spans}
+	opts := gofastcore.Options{Spans: renderFlags.Spans(*format)}
 	opts.Limits.MaxDecodedBytes, opts.Limits.MaxTextBytes = *maxBytes, *maxText
-	switch *images {
-	case "none":
-		opts.Images = gofastcore.ImagesNone
-	case "meta":
-		opts.Images = gofastcore.ImagesMeta
-	case "data":
-		opts.Images = gofastcore.ImagesData
-	default:
-		return fail("unknown value %q for -images: none, meta or data", *images)
+	mode, saver, err := pictures.Output(imagefile.Target{Format: *format, File: *output}, renderFlags)
+	if err != nil {
+		return fail("%v", err)
 	}
+	opts.Images = mode
 	extractor := &gofastrtf.Extractor{MaxGroupDepth: *maxDepth}
 	// An object embedded in a document is read too if it is an RTF file.
 	// Anything else is listed only: the command gofast of
@@ -173,6 +169,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fctx, timed := startFile(ctx, *timeout)
 		doc, err := extractor.ExtractFile(fctx, path, &o)
 		err = timed(err)
+		if err == nil {
+			err = saver.Save(doc, "")
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "%s: %v\n", path, err)
 			status = 1
