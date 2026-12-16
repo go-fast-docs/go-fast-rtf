@@ -435,10 +435,12 @@ func Read(ctx context.Context, src io.Reader, cfg Config) (*gofastcore.Document,
 	}
 	r.finish()
 	// The data of a picture that is cropped is the part that is shown.
-	var pictures picture.Delivery
+	pictures := picture.NewDelivery(ctx, r.opts.Workers)
+	defer pictures.Close()
 	for i := range r.doc.Parts {
-		pictures.Part(ctx, &r.doc.Parts[i], &r.marks)
+		pictures.Part(&r.doc.Parts[i], &r.marks, nil)
 	}
+	pictures.End()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

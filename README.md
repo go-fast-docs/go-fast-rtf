@@ -289,7 +289,11 @@ embedded in it 8 times `MaxDecodedBytes`, counted apart from it as
 go-fast-core reckons it (`picture.Floor`). Past that it is given as it is
 stored, with `image.as_stored` and `limit.exceeded`. The data made may be
 as much as `MaxDecodedBytes`; past that too a picture is given as it is
-stored. Each stored picture is given once. A cropped picture of another
+stored. Each stored picture is given once. Pictures are made several at a
+time, with `Options.Workers` as many at most (all the CPUs by default) and
+with up to 256 MiB for all that are made at once; a photograph of 12
+megapixels takes about a quarter of a second of one worker, and the
+document is the same with any number of workers. A cropped picture of another
 format, a damaged one and one that is cropped to nothing are given so too,
 with `image.as_stored`. A picture that is not cropped is given with the
 bytes of the file, but for a JPEG of four inks (below). A shape that is
