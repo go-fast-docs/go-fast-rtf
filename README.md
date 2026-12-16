@@ -207,7 +207,7 @@ one with text:
 | `input.active_content` | info | a `DDE` or `DDEAUTO` field (its instruction is the field's note), a `MACROBUTTON` field, which runs a macro when clicked (its instruction, which names the macro, is the field's note; counted as a "field that runs a macro", as go-fast-msbin and go-fast-ooxml count it and as go-fast-odf counts a `text:execute-macro` field), a `HYPERLINK` field whose address is `javascript:` or `vbscript:`, which runs a script when followed (read by go-fast-core's `fieldcode.ScriptLink`; its instruction is the field's note and its address the link's; counted as an "address that runs a script (javascript:, vbscript:)", as go-fast-html counts such a link), an ActiveX control (`\objocx`; its data is handed to `Options.Child`), a `PRINT` field, which sends its instruction's text to the printer when the document is printed (its instruction is the field's note; "field that sends code to the printer"), a form field that runs a macro on entry or exit (the macros named on the field's note; a "field that runs a macro", as a `MACROBUTTON` field is, once for the field); nothing was run. A `CONTROL` or `HTMLCONTROL` field is not counted by its instruction: the `\objocx` object of its result is the control, counted once. The message, worded by go-fast-core's `ActiveContentMessage` as in every go-fast library, names each kind with its number: "2 DDE fields, 1 ActiveX control; none of it is run" |
 | `text.tracked_changes` | info | the document has insertions (`\revised`) or deletions (`\deleted`) |
 | `text.unmapped_glyphs` | warning | bytes in a code page that is not decoded, bytes above 0x9F (pairs, in a double-byte code page) their code page leaves undefined, codes a symbol font gives no character for, bytes above 0x7F in another font with `\fcharset2` other than 0xB7, unpaired surrogates. One warning for the body: with more than one code page it gives the total, says what happened in each of the first eight (in the order of their numbers) and counts the rest. The first 64 code pages met are counted one by one; past them the rest are counted together, and the message says "at least" so many more |
-| `image.as_stored` | warning | with `ImagesData`, an image that the document crops is given as it is stored, as its format is not decoded here, it is damaged, or a limit leaves no room for it, so that its data holds more than the document shows ("Cropped pictures") |
+| `image.as_stored` | warning | with `ImagesData`, an image that the document crops, or a JPEG of four inks, is given as it is stored, as its format is not decoded here, it is damaged, or a limit leaves no room for it ("Cropped pictures") |
 | `image.unsupported_encoding` | warning | with `ImagesData`, a picture in a format whose bytes cannot be given as a file (device-dependent bitmap, OS/2 metafile, no format named) |
 | `input.trailing_data` | info | data follows the document's closing brace; the message gives how many bytes. Its text is in the stored part as `after_end`. On the document when there is no stored part to carry it |
 | `input.unread_content` | warning | content this version does not read: equations (`\mmath`, and equation objects); a form field outside a field, whose macros no note names ("field that runs a macro (what it runs)"); the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library, names it with the count: "2 equations" |
@@ -288,13 +288,19 @@ JPEG and 1 GiB of memory, and for all the pictures of a document and those
 embedded in it 8 times `MaxDecodedBytes`, counted apart from it as
 go-fast-core reckons it (`picture.Floor`). Past that it is given as it is
 stored, with `image.as_stored` and `limit.exceeded`. The data made may be
-as much as `MaxDecodedBytes`; past that each stored picture is still given
-once, and an image that shows it in yet another crop has no data, with
-`limit.exceeded`. A cropped picture of another format, a damaged one and
-one that is cropped to nothing are given so too, with `image.as_stored`.
-A picture that is not cropped is given with the bytes of the file. A
-shape that is turned or mirrored, or that is not a rectangle, gives its
-picture upright, as it is stored, and as a rectangle.
+as much as `MaxDecodedBytes`; past that too a picture is given as it is
+stored. Each stored picture is given once. A cropped picture of another
+format, a damaged one and one that is cropped to nothing are given so too,
+with `image.as_stored`. A picture that is not cropped is given with the
+bytes of the file, but for a JPEG of four inks (below). A shape that is
+turned or mirrored, or that is not a rectangle, gives its picture upright
+and as a rectangle.
+
+**A JPEG of four inks (CMYK) is given as an RGB JPEG**, also where the
+document neither crops nor turns it, as go-fast-core's README has it
+(Images): few programs show the colours of inks, and some show them
+inverted. Its `Image.ID` does not say so. One that cannot be decoded is
+given as it is stored, with the warning `image.as_stored`.
 
 ## What is not read
 

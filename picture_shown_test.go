@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -133,5 +134,62 @@ func TestPictureCropped(t *testing.T) {
 	}
 	if said != want {
 		t.Errorf("a metafile: %q", said)
+	}
+}
+
+// checkInks checks the images that extract gives of a document that shows
+// testdata/cmyk.jpg, a JPEG of four inks: they have the IDs of want, the
+// first has an RGB JPEG as its data, and without data they are the same.
+func checkInks(t testing.TB, name string, extract func(gofastcore.ImageMode) *gofastcore.Document, want ...string) {
+	t.Helper()
+	with, without := extract(gofastcore.ImagesData), images(extract(gofastcore.ImagesMeta))
+	got := images(with)
+	if len(got) != len(want) || len(without) != len(want) {
+		t.Fatalf("%s: %d and %d images, want %d", name, len(got), len(without), len(want))
+	}
+	for i, img := range got {
+		if m := without[i]; img.ID != want[i] || m.ID != want[i] || m.Width != img.Width || m.Height != img.Height || m.Data != nil {
+			t.Errorf("%s: image %d is %s %dx%d, without data %s %dx%d; want %s", name, i+1, img.ID, img.Width, img.Height, m.ID, m.Width, m.Height, want[i])
+		}
+		if i > 0 && want[i] == want[0] {
+			if img.Data != nil {
+				t.Errorf("%s: image %d has its data again", name, i+1)
+			}
+			continue
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Data))
+		if err != nil || format != "jpeg" || cfg.ColorModel != color.YCbCrModel || cfg.Width != img.Width || cfg.Height != img.Height {
+			t.Errorf("%s: image %d is a %s of %dx%d, %v", name, i+1, format, cfg.Width, cfg.Height, err)
+		}
+	}
+	for _, p := range with.Parts {
+		if p.Has(gofastcore.WarnImageAsStored) {
+			t.Errorf("%s: %v", name, p.Warnings)
+		}
+	}
+}
+
+// inks returns testdata/cmyk.jpg, which go-fast-core's
+// picture/testdata/make.py makes: 23 wide and 17 high.
+func inks(t testing.TB) []byte {
+	t.Helper()
+	data, err := os.ReadFile("testdata/cmyk.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestPictureInks: a JPEG of four inks is given as an RGB JPEG, also where
+// the document neither crops nor turns it, with the ID it has as it is
+// stored.
+func TestPictureInks(t *testing.T) {
+	data := inks(t)
+	const size = `\picw400\pich200\picwgoal1000\pichgoal500`
+	for _, c := range []struct{ crop, id string }{{"", "pict-1"}, {`\piccropl500`, "pict-1-crop12-0-11-17"}} {
+		file := wrap(`\pard a {\pict` + size + c.crop + `\jpegblip ` + hex.EncodeToString(data) + `} b\par`)
+		checkInks(t, c.id, func(m gofastcore.ImageMode) *gofastcore.Document {
+			return extract(t, file, &gofastcore.Options{Images: m})
+		}, c.id)
 	}
 }

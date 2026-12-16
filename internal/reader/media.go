@@ -754,11 +754,15 @@ func (r *reader) endPict(p *pict) {
 	if img.Href == "" {
 		img.Href = p.href // its own hyperlink (pihlShape in \picprop)
 	}
+	format := p.format
 	switch p.format {
 	case "png":
 		img.Width, img.Height = pngSize(p.data)
 	case "jpeg":
-		img.Width, img.Height = jpegSize(p.data)
+		var inks bool
+		if img.Width, img.Height, inks = jpegSize(p.data); inks {
+			format = picture.CMYK
+		}
 	case "dib", "ddb":
 		img.Width, img.Height = int(max(p.picw, 0)), int(max(p.pich, 0))
 	}
@@ -780,7 +784,6 @@ func (r *reader) endPict(p *pict) {
 			img.Data = p.data
 		}
 	}
-	format := p.format
 	if img.Width <= 0 || img.Height <= 0 {
 		format = "" // its header cannot be read, and so neither can it
 	}
@@ -814,14 +817,16 @@ func pngSize(b []byte) (int, int) {
 	return int(w), int(h)
 }
 
-func jpegSize(b []byte) (int, int) {
+// jpegSize returns the size of a JPEG, 0 where its header cannot be read,
+// and whether it is of four inks.
+func jpegSize(b []byte) (w, h int, inks bool) {
 	if len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8 {
-		return 0, 0
+		return 0, 0, false
 	}
 	i := 2
 	for i+9 < len(b) {
 		if b[i] != 0xFF {
-			return 0, 0
+			return 0, 0, false
 		}
 		m := b[i+1]
 		if m == 0xFF {
@@ -831,14 +836,14 @@ func jpegSize(b []byte) (int, int) {
 		l := int(binary.BigEndian.Uint16(b[i+2 : i+4]))
 		if m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC {
 			h, w := binary.BigEndian.Uint16(b[i+5:i+7]), binary.BigEndian.Uint16(b[i+7:i+9])
-			return int(w), int(h)
+			return int(w), int(h), b[i+9] == 4
 		}
 		if l < 2 {
-			return 0, 0
+			return 0, 0, false
 		}
 		i += 2 + l
 	}
-	return 0, 0
+	return 0, 0, false
 }
 
 // dibToBMP puts the file header of a BMP file in front of a device
