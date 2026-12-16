@@ -1,0 +1,7 @@
+- **The data of an image that the document crops is the part it shows, and the image says that it is cropped.** The data was the whole picture, with what the author had cut off it, and nothing said that there was more in the file than the document shows.
+  - **`Image.Crop` says what is cut off** at each side, as parts of the picture stored, and the size of that picture, with `ImagesMeta` too; it is absent for a picture that is not cropped. `Image.Width` and `Image.Height` are those of the part that is shown, and **the ID has the pixels that are left** after the name of the picture: `pict-2-crop43-0-298-50`.
+  - A border that a document adds (a side below zero) is not added, a crop of less than half a pixel is none, and a picture shown in another shape than a rectangle is given as the rectangle around it. A cropped picture that is not a PNG or JPEG, that cannot be decoded, or of which nothing is left is given as it is stored, with `image.as_stored`.
+  - Read are `\piccropl`, `\piccropr`, `\piccropt` and `\piccropb`, as parts of `\picwgoal` and `\pichgoal`. Of 1320 development files, 6 crop a picture.
+  - New warning `image.as_stored` (severity `warning`): an image is cropped in the document and its data is not, and why.
+  - A PNG that is cropped is written with the same pixels, a JPEG again at quality 92. Nothing is decoded without `ImagesData`, or for a picture that is not cropped.
+  - New `TestPictureCropped`; it failed before the change.
