@@ -353,7 +353,7 @@ output, `report.images` for `-o report.md`. A picture has one file, named
 after its bytes, and nothing in the folder is ever replaced (go-fast-core's
 README, Images). A picture with no file and no address of the web is the
 comment `<!-- image -->` in Markdown, with its alternative text on the next
-line.
+line, as a link where the picture stands in one.
 
 Messages go to standard error; the exit status is 1 if a file could not be
 read.
