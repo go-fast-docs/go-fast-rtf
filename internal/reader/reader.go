@@ -6,6 +6,7 @@ package reader
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
+	"github.com/go-fast-docs/go-fast-core/metafile"
 	"github.com/go-fast-docs/go-fast-core/numbering"
 	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/symbol"
@@ -234,10 +236,10 @@ type style struct {
 }
 
 type reader struct {
-	// objects counts the objects begun (object.id), and objChild gives
-	// each one's document number among the children (linkObjectPictures).
+	// objects counts the objects begun (object.id), and objFiles has the
+	// file of each that is listed (linkObjectPictures).
 	objects  int
-	objChild map[int]int
+	objFiles map[int]objectFile
 	ctx      context.Context
 	cfg      Config
 	// tokFrom and tokTo are where the token being read begins and ends in
@@ -370,7 +372,15 @@ type reader struct {
 	pictN           int
 	textCut, decCut bool
 	marks           picture.Marks // the pictures that are cropped, or JPEGs of printing inks
-	storeCut        bool          // the text limit was reached in the stored data; no more is added
+	// drawings are the drawings of Windows (WMF, EMF) read, by their bytes;
+	// remarks is what there is to say of those that are shown, and looks
+	// are those that objects show. drawCut says that one was not read, as
+	// the limit on decoded bytes was reached.
+	drawings map[[sha256.Size]byte]drawing
+	remarks  metafile.Remarks
+	looks    []look
+	drawCut  bool
+	storeCut bool // the text limit was reached in the stored data; no more is added
 	// held is the cost of the blocks and table rows read but not yet
 	// added, since the last paragraph of the body ended; stop is set when
 	// it would not fit the text budget, and reading ends there.
@@ -1185,17 +1195,18 @@ func (r *reader) finish() {
 	r.body.end()
 	r.placeFurniture()
 	part := r.part
-	r.linkObjectPictures(part.Blocks)
+	part.Blocks = r.linkObjectPictures(part.Blocks)
 	r.metadata()
 	hasText, hasImage := false, false
 	for i := range part.Blocks {
 		switch b := &part.Blocks[i]; {
 		case b.Kind == gofastcore.KindImage:
 			hasImage = true
-		case isAltNote(b):
+		case isAltNote(b), pictureText(b):
 			// With ImagesNone, a picture's alternative text: the
 			// picture's, not text of the part (core's part.image_only),
-			// as with images on, where it is on the image block.
+			// as with images on, where it is on the image block. So is
+			// the text drawn in a picture.
 		case b.Text != "" || b.Table != nil:
 			hasText = true
 		}
@@ -1207,7 +1218,14 @@ func (r *reader) finish() {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.TextLimitMessage("the document is cut off there"))
 	}
 	if r.decCut {
-		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage("pictures past it have no data, and embedded objects past it are listed and not read"))
+		what := "pictures past it have no data, "
+		switch {
+		case r.drawCut && r.opts.Images == gofastcore.ImagesData:
+			what = "pictures past it have no data, the text drawn in them is not read, "
+		case r.drawCut:
+			what = "the text drawn in pictures past it is not read, "
+		}
+		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, gofastcore.DecodeLimitMessage(what+"and embedded objects past it are listed and not read"))
 	}
 	if r.depthCut {
 		part.Warn(gofastcore.SeverityError, gofastcore.WarnLimitExceeded, fmt.Sprintf("groups nested deeper than %d levels (Extractor.MaxGroupDepth) were not read", r.cfg.MaxGroupDepth))
@@ -1255,9 +1273,8 @@ func (r *reader) finish() {
 	if r.clamped > 0 {
 		part.Warn(gofastcore.SeverityInfo, gofastcore.WarnHeadingLevelClamped, strconv.Itoa(r.clamped)+" headings deeper than level 6")
 	}
-	if len(r.unread) > 0 {
+	if items := r.remarks.Unread(); len(r.unread)+len(items) > 0 {
 		// Worded by core, the same in every library: "2 equations".
-		items := make([]gofastcore.Unread, 0, len(r.unread))
 		for k, n := range r.unread {
 			items = append(items, gofastcore.Unread{N: n, One: k[0], Many: k[1]})
 		}
@@ -1292,6 +1309,13 @@ func (r *reader) finish() {
 		}
 		r.doc.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputStreamDamaged, msg)
 	}
+	if w, ok := r.remarks.Limited(); ok {
+		r.doc.Warn(w.Severity, w.Code, w.Message)
+	}
+	// The text drawn in a picture is given once, and charged here to the
+	// text budget. One goroutine reads the document, and the files embedded
+	// in it as it meets them, so what is left for it is always the same.
+	new(metafile.Texts).Part(r.ctx, part)
 	part.Finish()
 	r.doc.Parts = append(r.doc.Parts, *part)
 	r.storedPart()
@@ -1447,13 +1471,19 @@ func (r *reader) hold(cost int64) bool {
 }
 
 // holdBlock is hold for a block.
-func (r *reader) holdBlock(b *gofastcore.Block) bool { return r.hold(int64(heldCost(b))) }
+func (r *reader) holdBlock(b *gofastcore.Block) bool {
+	return pictureText(b) || r.hold(int64(heldCost(b)))
+}
 
 // heldCost is the cost holdBlock counts for a block: what the block
 // takes from the text budget when it is added (blockCost), but for the
 // rows of a table, which are held one by one where each ends, in every
-// flow (endRow), and are not counted a second time here.
+// flow (endRow), and are not counted a second time here. The text drawn in a
+// picture is charged at the end, if it is given (finish).
 func heldCost(b *gofastcore.Block) int {
+	if pictureText(b) {
+		return 0
+	}
 	cost := gofastcore.BlockCost + len(b.Text) + len(b.Marker)
 	for _, s := range b.Spans {
 		cost += len(s.Href)
