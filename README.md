@@ -325,7 +325,8 @@ file does not give) is counted in `input.unread_content`.
 The picture of an embedded object has the number of its file in
 `Document.Children` as `Attrs["child"]`. Where `Options.Child` can be expected
 to read the file (`Options.ReadsChild`), the text drawn in the picture is left
-out, as the file itself has it. The command says so (`Options.ChildReads`) of
+out, as the file itself has it, but for the label of an icon, which the file
+does not have. The command says so (`Options.ChildReads`) of
 every embedded file that begins as an RTF file does, but not where
 `-children=false` leaves the embedded files out of Markdown and text.
 

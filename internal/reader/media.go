@@ -1243,11 +1243,12 @@ const objectAttr = "\x00object"
 // linkObjectPictures gives each picture an object shows the number of
 // the object's document among the children (gofastcore.AttrChild), and
 // takes the waiting key away from every block. The text drawn in the picture
-// of a document that is read is in that document, and is taken out. It
+// of a document that is read is in that document, and is taken out; the
+// label of an icon does not have the key. It
 // returns the blocks that are left.
 func (r *reader) linkObjectPictures(blocks []gofastcore.Block) []gofastcore.Block {
 	for _, l := range r.looks {
-		if !r.objFiles[l.object].reads {
+		if l.info.Icon || !r.objFiles[l.object].reads {
 			r.remarks.Add(l.id, l.info)
 		}
 	}

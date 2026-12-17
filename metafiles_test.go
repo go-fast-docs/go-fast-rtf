@@ -66,6 +66,18 @@ func emf(m image.Image, cut bool, lines ...string) []byte {
 	return append(b, recs...)
 }
 
+// emfIcon is the EMF file of an icon with a label, as OLE makes it.
+func emfIcon(label string) []byte {
+	b := append(emf(image.NewGray(image.Rect(0, 0, 4, 2)), true), emf(nil, true, label)[100:]...)
+	for range 2 {
+		b = append(b, 70, 0, 0, 0, 32, 0, 0, 0, 18, 0, 0, 0) // EMR_COMMENT
+		for _, c := range "IconOnly\x00\x00" {
+			b = append(b, byte(c), 0)
+		}
+	}
+	return append(b, 14, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0) // EMR_EOF
+}
+
 // drawnLines is what the pictures of a document and the text drawn in them
 // are.
 func drawnLines(doc *gofastcore.Document) string {
@@ -168,6 +180,7 @@ func TestDrawingNotRead(t *testing.T) {
 
 // TestObjectPictures: the picture of an embedded file names it, and the
 // text drawn in it is given only where the file is not read.
+// The label of an icon is given always.
 func TestObjectPictures(t *testing.T) {
 	object := func(data, look string) string {
 		return `{\object\objemb{\*\objclass Excel.Sheet.8}{\*\objdata ` + data + `}{\result ` + look + `}}`
@@ -175,31 +188,41 @@ func TestObjectPictures(t *testing.T) {
 	book := ole1("Excel.Sheet.8", cfbtest.Compound(map[string][]byte{"Workbook": []byte("a book")}))
 	other := ole1("Package", []byte("data"))
 	equation := ole1("Equation.3", cfbtest.Compound(map[string][]byte{"Equation Native": {1, 2, 3}}))
-	src := wrap(`\pard a` + object(book, emfPict("", emf(nil, false, "label"))) + object(equation, emfPict("", emf(nil, false, "x"))) +
-		object(other, emfPict("", emf(nil, true, "damaged"))) + `\par`)
-	reads := func(want string) gofastcore.ChildReadsFunc {
-		return func(name, mime string, r io.ReaderAt, size int64) bool { return strings.HasSuffix(name, want) }
-	}
-	child := collect(new([]handed))
-	const first, rest, last = "1 pict-1 image/emf child 1\n", "1 \"label\" of pict-1\n", "1 pict-2 image/emf\n1 \"x\" of pict-2\n1 pict-3 image/emf child 2"
-	const damaged = "\n1 \"damaged\" of pict-3"
-	for _, c := range []struct {
-		opts   gofastcore.Options
-		want   string
-		unread string
-	}{
-		{gofastcore.Options{Child: child, ChildReads: reads(".xls")}, first + last + damaged, "1 damaged drawing (WMF or EMF), 1 equation"},
-		{gofastcore.Options{Child: child, ChildReads: reads("")}, first + last, "1 equation"},
-		{gofastcore.Options{Child: child}, first + rest + last + damaged, "1 damaged drawing (WMF or EMF), 1 equation"},
-		{gofastcore.Options{ChildReads: reads("")}, first + rest + last + damaged, "1 damaged drawing (WMF or EMF), 1 equation"},
-		{gofastcore.Options{Child: child, ChildReads: reads(""), Images: gofastcore.ImagesNone}, "1 \"x\" of pict-2", "1 equation"},
-	} {
-		doc := extract(t, src, &c.opts)
-		if got := drawnLines(doc); got != c.want {
-			t.Errorf("%s\nwant:\n%s", got, c.want)
+	for _, icon := range []bool{false, true} {
+		look := emf(nil, false, "label")
+		if icon {
+			look = emfIcon("label")
 		}
-		if w, _ := warningOf(doc.Parts[0].Warnings, gofastcore.WarnInputUnreadContent); w != c.unread {
-			t.Errorf("%q, want %q", w, c.unread)
+		src := wrap(`\pard a` + object(book, emfPict("", look)) + object(equation, emfPict("", emf(nil, false, "x"))) +
+			object(other, emfPict("", emf(nil, true, "damaged"))) + `\par`)
+		reads := func(want string) gofastcore.ChildReadsFunc {
+			return func(name, mime string, r io.ReaderAt, size int64) bool { return strings.HasSuffix(name, want) }
+		}
+		child := collect(new([]handed))
+		const first, rest, last = "1 pict-1 image/emf child 1\n", "1 \"label\" of pict-1\n", "1 pict-2 image/emf\n1 \"x\" of pict-2\n1 pict-3 image/emf child 2"
+		const damaged = "\n1 \"damaged\" of pict-3"
+		kept := ""
+		if icon {
+			kept = rest
+		}
+		for _, c := range []struct {
+			opts   gofastcore.Options
+			want   string
+			unread string
+		}{
+			{gofastcore.Options{Child: child, ChildReads: reads(".xls")}, first + kept + last + damaged, "1 damaged drawing (WMF or EMF), 1 equation"},
+			{gofastcore.Options{Child: child, ChildReads: reads("")}, first + kept + last, "1 equation"},
+			{gofastcore.Options{Child: child}, first + rest + last + damaged, "1 damaged drawing (WMF or EMF), 1 equation"},
+			{gofastcore.Options{ChildReads: reads("")}, first + rest + last + damaged, "1 damaged drawing (WMF or EMF), 1 equation"},
+			{gofastcore.Options{Child: child, ChildReads: reads(""), Images: gofastcore.ImagesNone}, kept + "1 \"x\" of pict-2", "1 equation"},
+		} {
+			doc := extract(t, src, &c.opts)
+			if got := drawnLines(doc); got != c.want {
+				t.Errorf("%s\nwant:\n%s", got, c.want)
+			}
+			if w, _ := warningOf(doc.Parts[0].Warnings, gofastcore.WarnInputUnreadContent); w != c.unread {
+				t.Errorf("%q, want %q", w, c.unread)
+			}
 		}
 	}
 }

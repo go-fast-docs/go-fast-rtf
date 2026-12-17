@@ -65,7 +65,7 @@ func (r *reader) drawnText(d drawing, p *pict, b *gofastcore.Block, id string) [
 		return nil
 	}
 	note.Attrs[gofastcore.AttrPicture] = r.marks.StoredID(d.id)
-	if r.obj != nil {
+	if r.obj != nil && !d.info.Icon {
 		// Taken out where the object's file is read (linkObjectPictures).
 		note.Attrs[objectAttr] = strconv.Itoa(r.obj.id)
 	}
