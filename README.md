@@ -325,7 +325,9 @@ file does not give) is counted in `input.unread_content`.
 The picture of an embedded object has the number of its file in
 `Document.Children` as `Attrs["child"]`. Where `Options.Child` can be expected
 to read the file (`Options.ReadsChild`), the text drawn in the picture is left
-out, as the file itself has it.
+out, as the file itself has it. The command says so (`Options.ChildReads`) of
+every embedded file that begins as an RTF file does, but not where
+`-children=false` leaves the embedded files out of Markdown and text.
 
 Other drawings (`\macpict`, `\pmmetafile`) are given as they are stored, or
 with no data, and their text is not read and not counted.

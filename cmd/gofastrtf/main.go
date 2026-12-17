@@ -35,6 +35,19 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// reads reports whether the command reads an embedded file
+// (Options.ChildReads): whether it begins as an RTF file does, as Extract
+// tells them.
+func reads(_, _ string, r io.ReaderAt, size int64) bool {
+	if r == nil {
+		return false
+	}
+	head := make([]byte, min(size, 64))
+	n, _ := r.ReadAt(head, 0)
+	start := strings.TrimLeft(strings.TrimPrefix(string(head[:n]), "\xEF\xBB\xBF"), " \t\r\n")
+	return strings.HasPrefix(start, `{\rtf`)
+}
+
 // run is the command: it reads args and writes documents to stdout and
 // messages to stderr, and returns the exit status.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -103,6 +116,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return doc, err
 	}
 	opts.Child = gofastcore.PointToGofast(opts.Child)
+	render := &gofastcore.RenderOptions{}
+	renderFlags.Apply(render)
+	if *format == "json" || render.Children || renderFlags.Separate() {
+		// Where -children=false leaves the embedded documents out, the text
+		// drawn in the pictures that stand for them is given.
+		opts.ChildReads = reads
+	}
 
 	var inputs []string
 	status := 0
@@ -149,8 +169,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	w := bufio.NewWriter(out)
 	defer w.Flush()
-	render := &gofastcore.RenderOptions{}
-	renderFlags.Apply(render)
 
 	// JSON: indented for one input, one line per document for several.
 	var jsonOpts *gofastcore.JSONOptions

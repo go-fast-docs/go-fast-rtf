@@ -4,4 +4,6 @@
 - **A WMF or EMF picture that paints one bitmap and nothing else is given as that bitmap**, a PNG cropped as the document shows it, with `-bitmap` in its `Image.ID`. It was given as the WMF or EMF file.
 - **The `MIME` of a WMF or EMF picture follows its bytes** where the file names the other of the two.
 - **Where `Options.ReadsChild` says that an embedded file is read, the text drawn in its picture is left out**, as the file itself has it. `Attrs["child"]` names the file as before.
+  - The command sets `Options.ChildReads` for the files that begin as RTF does. With `-children=false` in Markdown and text, which leaves the embedded files out, the text is given. None of the development files has a drawn text for such a file.
+  - New `TestPreviewText` and `TestReads` of the command.
   - New `TestDrawings`, `TestDrawingNotRead`, `TestObjectPictures`, `TestDrawingLimits`, `TestDrawingOfHTML`.
