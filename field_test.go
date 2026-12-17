@@ -201,11 +201,11 @@ func TestImageHref(t *testing.T) {
 	}
 }
 
-// TestImageHrefMarkdown checks that Markdown writes a linked picture as a
-// link around the image.
+// TestImageHrefMarkdown checks that Markdown writes the link of a picture.
+// The picture itself is in no file that Markdown could show.
 func TestImageHrefMarkdown(t *testing.T) {
 	doc := extract(t, wrap(`\pard {\field{\*\fldinst HYPERLINK "https://example.com/"}{\fldrslt {\pict\pngblip 89504e47}}}\par`), nil)
-	if md := doc.Markdown(); !strings.HasPrefix(md, "[![](pict-1)](<https://example.com/>)") {
+	if md := doc.Markdown(); !strings.HasPrefix(md, "<!-- image -->\n[image](<https://example.com/>)") {
 		t.Errorf("markdown %q", md)
 	}
 }

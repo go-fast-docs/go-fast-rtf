@@ -18,6 +18,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/numbering"
+	"github.com/go-fast-docs/go-fast-core/picture"
 	"github.com/go-fast-docs/go-fast-core/symbol"
 	"github.com/go-fast-docs/go-fast-rtf/internal/token"
 )
@@ -368,7 +369,8 @@ type reader struct {
 	sawImage        bool
 	pictN           int
 	textCut, decCut bool
-	storeCut        bool // the text limit was reached in the stored data; no more is added
+	marks           picture.Marks // the pictures that are cropped, or JPEGs of printing inks
+	storeCut        bool          // the text limit was reached in the stored data; no more is added
 	// held is the cost of the blocks and table rows read but not yet
 	// added, since the last paragraph of the body ended; stop is set when
 	// it would not fit the text budget, and reading ends there.
@@ -432,6 +434,16 @@ func Read(ctx context.Context, src io.Reader, cfg Config) (*gofastcore.Document,
 		return nil, err
 	}
 	r.finish()
+	// The data of a picture that is cropped is the part that is shown.
+	pictures := picture.NewDelivery(ctx, r.opts.Workers)
+	defer pictures.Close()
+	for i := range r.doc.Parts {
+		pictures.Part(&r.doc.Parts[i], &r.marks, nil)
+	}
+	pictures.End()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return r.doc, nil
 }
 

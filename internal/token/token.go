@@ -581,7 +581,7 @@ var names = []string{
 	"objdata", "object", "objemb", "objhtml", "objicemb", "objlink",
 	"objname", "objocx", "objpub", "objsub", "one", "operator", "ordinal",
 	"ordinalText", "outlinelevel", "page", "par", "pard", "pc", "pca", "pdf",
-	"pgdsctbl", "pibFlags", "pich", "picprop", "pict", "picw", "pihlShape",
+	"pgdsctbl", "pibFlags", "piccropb", "piccropl", "piccropr", "piccropt", "pich", "pichgoal", "picprop", "pict", "picw", "picwgoal", "pihlShape",
 	"plain", "pmmetafile", "pn", "pncard", "pndec", "png", "pngblip",
 	"pnlcltr", "pnlcrm", "pnlvl", "pnlvlblt", "pnlvlbody", "pnord", "pnordt",
 	"pntext", "pnucltr", "pnucrm", "pptm", "pptx", "printed", "printim",

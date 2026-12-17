@@ -11,6 +11,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core/cfb"
 	"github.com/go-fast-docs/go-fast-core/clean"
 	"github.com/go-fast-docs/go-fast-core/oleobject"
+	"github.com/go-fast-docs/go-fast-core/picture"
 )
 
 // Shapes and their properties.
@@ -450,15 +451,20 @@ type pict struct {
 	format string
 	picw   int32
 	pich   int32
-	data   []byte
-	keep   int64
-	n      int64
-	half   byte
-	odd    bool
-	alt    string
-	altBuf *strbuf // where alt was read, to report a cut
-	cut    bool    // the data was more than could be kept
-	hrule  bool    // fHorizRule in its \picprop: Word's horizontal line
+	// What is cut off it at the left, right, top and bottom
+	// (\piccropl, r, t and b), and the size it has whole (\picwgoal and
+	// \pichgoal), in twips.
+	crop         [4]int16
+	goalW, goalH int32
+	data         []byte
+	keep         int64
+	n            int64
+	half         byte
+	odd          bool
+	alt          string
+	altBuf       *strbuf // where alt was read, to report a cut
+	cut          bool    // the data was more than could be kept
+	hrule        bool    // fHorizRule in its \picprop: Word's horizontal line
 	// wordArt is the text of WordArt the picture draws (gtextUNICODE in
 	// its \picprop).
 	wordArt    string
@@ -504,6 +510,19 @@ func (r *reader) openPict(g *group) {
 	}
 }
 
+// cutOff returns what is cut off the picture. The picture of a shape has it
+// as that of the text does, beside the shape's own properties
+// (cropFromLeft and the three like it), which say the same.
+func (p *pict) cutOff() (c picture.Cut) {
+	if p.goalW > 0 {
+		c.Left, c.Right = float64(p.crop[0])/float64(p.goalW), float64(p.crop[1])/float64(p.goalW)
+	}
+	if p.goalH > 0 {
+		c.Top, c.Bottom = float64(p.crop[2])/float64(p.goalH), float64(p.crop[3])/float64(p.goalH)
+	}
+	return c
+}
+
 func (p *pict) room() int64 { return max(p.keep-int64(len(p.data)), 0) }
 
 func (p *pict) word(name string, v int32) bool {
@@ -528,6 +547,18 @@ func (p *pict) word(name string, v int32) bool {
 		p.picw = v
 	case "pich":
 		p.pich = v
+	case "picwgoal":
+		p.goalW = v
+	case "pichgoal":
+		p.goalH = v
+	case "piccropl":
+		p.crop[0] = int16(v) // of 16 bits: some writers give -31 as 65505
+	case "piccropr":
+		p.crop[1] = int16(v)
+	case "piccropt":
+		p.crop[2] = int16(v)
+	case "piccropb":
+		p.crop[3] = int16(v)
 	default:
 		return false
 	}
@@ -723,11 +754,15 @@ func (r *reader) endPict(p *pict) {
 	if img.Href == "" {
 		img.Href = p.href // its own hyperlink (pihlShape in \picprop)
 	}
+	format := p.format
 	switch p.format {
 	case "png":
 		img.Width, img.Height = pngSize(p.data)
 	case "jpeg":
-		img.Width, img.Height = jpegSize(p.data)
+		var inks bool
+		if img.Width, img.Height, inks = jpegSize(p.data); inks {
+			format = picture.CMYK
+		}
 	case "dib", "ddb":
 		img.Width, img.Height = int(max(p.picw, 0)), int(max(p.pich, 0))
 	}
@@ -749,6 +784,10 @@ func (r *reader) endPict(p *pict) {
 			img.Data = p.data
 		}
 	}
+	if img.Width <= 0 || img.Height <= 0 {
+		format = "" // its header cannot be read, and so neither can it
+	}
+	r.marks.Place(img, format, p.cutOff(), 0)
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: r.cleanText(p.alt), Image: img, Loc: r.groupLoc(p.at)}
 	p.mark(&b)
 	if r.obj != nil {
@@ -778,14 +817,16 @@ func pngSize(b []byte) (int, int) {
 	return int(w), int(h)
 }
 
-func jpegSize(b []byte) (int, int) {
+// jpegSize returns the size of a JPEG, 0 where its header cannot be read,
+// and whether it is of four inks.
+func jpegSize(b []byte) (w, h int, inks bool) {
 	if len(b) < 4 || b[0] != 0xFF || b[1] != 0xD8 {
-		return 0, 0
+		return 0, 0, false
 	}
 	i := 2
 	for i+9 < len(b) {
 		if b[i] != 0xFF {
-			return 0, 0
+			return 0, 0, false
 		}
 		m := b[i+1]
 		if m == 0xFF {
@@ -795,14 +836,14 @@ func jpegSize(b []byte) (int, int) {
 		l := int(binary.BigEndian.Uint16(b[i+2 : i+4]))
 		if m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC {
 			h, w := binary.BigEndian.Uint16(b[i+5:i+7]), binary.BigEndian.Uint16(b[i+7:i+9])
-			return int(w), int(h)
+			return int(w), int(h), b[i+9] == 4
 		}
 		if l < 2 {
-			return 0, 0
+			return 0, 0, false
 		}
 		i += 2 + l
 	}
-	return 0, 0
+	return 0, 0, false
 }
 
 // dibToBMP puts the file header of a BMP file in front of a device
