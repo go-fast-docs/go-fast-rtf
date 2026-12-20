@@ -69,8 +69,9 @@ func images(doc *gofastcore.Document) (out []*gofastcore.Image) {
 }
 
 // TestPictureCropped: the data of a picture that the document crops, in
-// the line of the text or as a shape's, is the part it shows, and the
-// image says what is cut off and how large the picture is whole.
+// the line of the text or as a shape's, is the whole picture, as the file
+// holds it, and the image says what is cut off and how large the picture
+// is whole.
 func TestPictureCropped(t *testing.T) {
 	stored := grid{"abcd", "efgh"}.png(t)
 	const whole = `\picw400\pich200\picwgoal1000\pichgoal500`
@@ -78,20 +79,20 @@ func TestPictureCropped(t *testing.T) {
 		return &gofastcore.ImageCrop{Left: l, Top: t, Right: r, Bottom: b, Width: 4, Height: 2}
 	}
 	for _, c := range []struct {
-		crop, suffix, shown string
-		says                *gofastcore.ImageCrop
+		crop string
+		says *gofastcore.ImageCrop
 	}{
-		{whole + `\piccropl250\piccropr0\piccropt0\piccropb250`, "-crop1-0-3-1", "bcd", says(0.25, 0, 0, 0.5)},
-		{whole + `\piccropr500\piccropt250`, "-crop0-1-2-1", "ef", says(0, 0.5, 0.5, 0)},
+		{whole + `\piccropl250\piccropr0\piccropt0\piccropb250`, says(0.25, 0, 0, 0.5)},
+		{whole + `\piccropr500\piccropt250`, says(0, 0.5, 0.5, 0)},
 		// A border is not added, and not said; 65036 is how some writers
 		// give -500.
-		{whole + `\piccropl-500\piccropt65036\piccropr250`, "-crop0-0-3-2", "abc/efg", says(0, 0, 0.25, 0)},
-		{whole + `\piccropl-500\piccropr65505`, "", "", nil},
+		{whole + `\piccropl-500\piccropt65036\piccropr250`, says(0, 0, 0.25, 0)},
+		{whole + `\piccropl-500\piccropr65505`, nil},
 		// Less than half a pixel, and a picture whose size is not said.
-		{whole + `\piccropl100`, "", "", nil},
-		{`\picw400\pich200\piccropl250`, "", "", nil},
+		{whole + `\piccropl100`, nil},
+		{`\picw400\pich200\piccropl250`, nil},
 		// Nothing is left.
-		{whole + `\piccropl500\piccropr500`, "", "", says(0.5, 0, 0.5, 0)},
+		{whole + `\piccropl500\piccropr500`, says(0.5, 0, 0.5, 0)},
 	} {
 		pict := `{\pict` + c.crop + `\pngblip ` + hex.EncodeToString(stored) + `}`
 		for _, src := range []string{
@@ -103,41 +104,30 @@ func TestPictureCropped(t *testing.T) {
 			if len(with) != 1 || len(without) != 1 {
 				t.Fatalf("%s: %d and %d images", c.crop, len(with), len(without))
 			}
-			img, m, want := with[0], without[0], c.shown
-			if want == "" {
-				want = "abcd/efgh"
-			}
-			if img.ID != "pict-1"+c.suffix || fmt.Sprint(img.Width, img.Height) != fmt.Sprint(strings.Index(want+"/", "/"), strings.Count(want, "/")+1) || !reflect.DeepEqual(img.Crop, c.says) {
+			img, m := with[0], without[0]
+			if img.ID != "pict-1" || img.Width != 4 || img.Height != 2 || !reflect.DeepEqual(img.Crop, c.says) {
 				t.Errorf("%s: %s %dx%d, crop %+v", c.crop, img.ID, img.Width, img.Height, img.Crop)
 			}
 			if m.ID != img.ID || m.Width != img.Width || m.Height != img.Height || m.Data != nil || !reflect.DeepEqual(m.Crop, c.says) {
 				t.Errorf("%s: without data %+v", c.crop, m)
 			}
-			if c.suffix == "" && !bytes.Equal(img.Data, stored) {
+			if !bytes.Equal(img.Data, stored) {
 				t.Errorf("%s: other bytes than those of the file", c.crop)
-			} else if got := readGrid(t, img.Data); got != want {
-				t.Errorf("%s: %s, want %s", c.crop, got, want)
 			}
-			if said := doc.Parts[0].Has(gofastcore.WarnImageAsStored); said != (c.says != nil && c.suffix == "") {
+			if doc.Parts[0].Has(gofastcore.WarnImageAsStored) {
 				t.Errorf("%s: warnings %v", c.crop, doc.Parts[0].Warnings)
 			}
 		}
 	}
-	// A metafile is not decoded here: it is whole, and the part says so.
+	// A metafile is not decoded here: it is given whole, and no warning
+	// says that its data is not as shown, for nothing is made of it.
 	doc := extract(t, wrap(`\pard {\pict`+whole+`\piccropl250\wmetafile8 d7cdc69a}\par`), &gofastcore.Options{Images: gofastcore.ImagesData})
 	got := images(doc)
 	if len(got) != 1 || got[0].ID != "pict-1" || len(got[0].Data) != 4 || !reflect.DeepEqual(got[0].Crop, &gofastcore.ImageCrop{Left: 0.25}) {
 		t.Errorf("a metafile: %+v", got)
 	}
-	const want = "the data of 1 image is not as the document shows it: the document crops it, so that its data holds more than the document shows, and its format is not decoded here: image/wmf"
-	said := ""
-	for _, w := range doc.Parts[0].Warnings {
-		if w.Code == gofastcore.WarnImageAsStored {
-			said = w.Message
-		}
-	}
-	if said != want {
-		t.Errorf("a metafile: %q", said)
+	if doc.Parts[0].Has(gofastcore.WarnImageAsStored) {
+		t.Errorf("a metafile: %v", doc.Parts[0].Warnings)
 	}
 }
 
@@ -227,7 +217,7 @@ func TestPictureAnyWorkers(t *testing.T) {
 }
 
 // TestPictureInLastPart: a picture of the last part, which is still
-// being made when all is read, is there as the document shows it.
+// being made when all is read, is there whole.
 func TestPictureInLastPart(t *testing.T) {
 	big := make(grid, 500)
 	for y := range big {
@@ -239,7 +229,7 @@ func TestPictureInLastPart(t *testing.T) {
 		if len(got) != 1 || got[0].Data == nil {
 			t.Fatalf("%d workers: %d images", workers, len(got))
 		}
-		if rows := strings.Split(readGrid(t, got[0].Data), "/"); len(rows) != 500 || rows[0] != big[0][350:] {
+		if rows := strings.Split(readGrid(t, got[0].Data), "/"); len(rows) != 500 || rows[0] != big[0] {
 			t.Errorf("%d workers: %d rows of %d", workers, len(rows), len(rows[0]))
 		}
 	}
@@ -260,9 +250,6 @@ func TestPictureNames(t *testing.T) {
 	seen := map[string]bool{}
 	for i, img := range images(extract(t, wrap(body.String()), &gofastcore.Options{Images: gofastcore.ImagesMeta})) {
 		want := fmt.Sprintf("pict-%d", i+1)
-		if i%2 == 1 {
-			want += "-crop2-0-2-2"
-		}
 		if img.ID != want || seen[img.ID] {
 			t.Errorf("picture %d is %s, want %s", i+1, img.ID, want)
 		}
@@ -315,7 +302,7 @@ func (c *countedContext) Err() error {
 func TestPictureInks(t *testing.T) {
 	data := inks(t)
 	const size = `\picw400\pich200\picwgoal1000\pichgoal500`
-	for _, c := range []struct{ crop, id string }{{"", "pict-1"}, {`\piccropl500`, "pict-1-crop12-0-11-17"}} {
+	for _, c := range []struct{ crop, id string }{{"", "pict-1"}, {`\piccropl500`, "pict-1"}} {
 		file := wrap(`\pard a {\pict` + size + c.crop + `\jpegblip ` + hex.EncodeToString(data) + `} b\par`)
 		checkInks(t, c.id, func(m gofastcore.ImageMode) *gofastcore.Document {
 			return extract(t, file, &gofastcore.Options{Images: m})

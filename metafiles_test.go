@@ -128,7 +128,7 @@ func TestDrawings(t *testing.T) {
 	shape := `{\shp{\*\shpinst{\sp{\sn wzDescription}{\sv alt}}{\sp{\sn gtextUNICODE}{\sv ART}}{\sp{\sn pib}{\sv ` + labels + `}}}}`
 	for _, c := range []struct{ name, src, want, none string }{
 		{"in the text", `\pard a` + labels + ` b` + emfPict(`\picwgoal300\pichgoal200\piccropl100`, bitmap) + labels + `\par`,
-			"1 pict-1 image/emf\n1 \"Größe\\n1 000 €\" of pict-1\n1 pict-2-bitmap-crop1-0-2-2 image/png\n1 pict-3 image/emf",
+			"1 pict-1 image/emf\n1 \"Größe\\n1 000 €\" of pict-1\n1 pict-2-bitmap image/png\n1 pict-3 image/emf",
 			"1 \"Größe\\n1 000 €\" of pict-1"},
 		{"of a shape", `\pard a` + shape + `\par`, "1 pict-1 image/emf\n1 \"Größe\\n1 000 €\" of pict-1", "1 \"Größe\\n1 000 €\" of pict-1"},
 		{"in headers", `{\header\pard ` + labels + `\par}\pard a\par\sect{\header\pard ` + labels + `\par}\pard b\par`,
@@ -143,7 +143,7 @@ func TestDrawings(t *testing.T) {
 				t.Errorf("%s, images %v:\n%s\nwant:\n%s", c.name, mode, got, want)
 			}
 			for _, img := range images(doc) {
-				if mode == gofastcore.ImagesData && img.MIME == "image/png" && readGrid(t, img.Data) != "bc/ef" {
+				if mode == gofastcore.ImagesData && img.MIME == "image/png" && readGrid(t, img.Data) != "abc/def" {
 					t.Errorf("%s: the bitmap is %s", c.name, readGrid(t, img.Data))
 				}
 			}

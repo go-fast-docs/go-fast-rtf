@@ -1,14 +1,11 @@
-- **The data of an image that the document crops is the part it shows, and the image says that it is cropped.** The data was the whole picture, with what the author had cut off it, and nothing said that there was more in the file than the document shows.
-  - **`Image.Crop` says what is cut off** at each side, as parts of the picture stored, and the size of that picture, with `ImagesMeta` too; it is absent for a picture that is not cropped. `Image.Width` and `Image.Height` are those of the part that is shown, and **the ID has the pixels that are left** after the name of the picture: `pict-2-crop43-0-298-50`.
-  - The schema version is 0.5 (go-fast-core): `id`, `width`, `height` and `data` of an image were those of the picture as the file stores it. What cannot be given as the document shows it has the ID and the size of the picture as it is stored.
-  - A border that a document adds (a side below zero) is not added, a crop of less than half a pixel is none, and a picture shown in another shape than a rectangle is given as the rectangle around it. A cropped picture that is not a PNG or JPEG, that cannot be decoded, or of which nothing is left is given as it is stored, with `image.as_stored`.
+- **`Image.Crop` says what the document cuts off a picture**, at each side, as parts of the picture stored, and the size of that picture, with `ImagesMeta` too; it is absent for a picture that is not cropped. The picture itself is given whole, as before, with its ID and size: a program sees all that the file holds and can cut the part shown itself.
   - Read are `\piccropl`, `\piccropr`, `\piccropt` and `\piccropb`, as parts of `\picwgoal` and `\pichgoal`. Of 1320 development files, 6 crop a picture.
-  - New warning `image.as_stored` (severity `warning`): an image is cropped in the document and its data is not, and why.
-  - A PNG that is cropped is written with the same pixels, a JPEG again at quality 92. Nothing is decoded without `ImagesData`, or for a picture that is neither cropped nor a JPEG of printing inks.
+  - A border that a document adds (a side below zero) is not added, and a crop of less than half a pixel is none.
+  - The schema version is 0.5 (go-fast-core): an image has a new field `crop`; `id`, `width`, `height` and `data` are those of the picture as the file stores it, as before.
   - New `TestPictureCropped`; it failed before the change.
-- **A JPEG of printing inks (CMYK) is given as an RGB JPEG**, also where the document neither crops nor turns it: the data was the file's own bytes, of which few programs show the colours and some show them inverted.
-  - `Image.ID` and the size are the same as before. The colours are made as go-fast-pdf makes them (`picture.Inks`), not by the profile in the file. One that cannot be decoded, or that a limit leaves no room for, is given as it is stored, with `image.as_stored`.
+- **A JPEG of printing inks (CMYK) is given as an RGB JPEG**: the data was the file's own bytes, of which few programs show the colours and some show them inverted.
+  - `Image.ID` and the size are the same as before. The colours are made as go-fast-pdf makes them (`picture.Inks`), not by the profile in the file. One that cannot be decoded, or that a limit leaves no room for, is given as it is stored, with the new warning `image.as_stored`.
   - Of the development files, 1 of 1320 has one.
   - New `TestPictureInks`; it failed before the change.
-- **Pictures that are cropped, turned or made RGB are made several at a time**, on the workers of `Options.Workers` (go-fast-core, `picture.NewDelivery`), with up to 256 MiB for all that are made at once. The document and its warnings are the same with any number of workers.
+- **Pictures that are made are made several at a time**, on the workers of `Options.Workers` (go-fast-core, `picture.NewDelivery`), with up to 256 MiB for all that are made at once: a JPEG of printing inks, made RGB, and the bitmap of a drawing. The document and its warnings are the same with any number of workers.
   - New `TestPictureAnyWorkers`, `TestPictureInLastPart`, `TestPictureAsShownCancelled` and `TestPictureNames`.

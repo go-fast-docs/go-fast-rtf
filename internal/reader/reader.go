@@ -444,7 +444,9 @@ func Read(ctx context.Context, src io.Reader, cfg Config) (*gofastcore.Document,
 		return nil, err
 	}
 	r.finish()
-	// The data of a picture that is cropped is the part that is shown.
+	// The data of a picture is the whole picture, as the file holds it;
+	// pictures that must be made again (a JPEG of printing inks, the bitmap
+	// of a drawing) are read here.
 	pictures := picture.NewDelivery(ctx, r.opts.Workers)
 	defer pictures.Close()
 	for i := range r.doc.Parts {
