@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -458,6 +459,7 @@ type pict struct {
 	goalW, goalH int32
 	data         []byte
 	keep         int64
+	most         int64 // what can be kept of a picture that is needed whole
 	n            int64
 	half         byte
 	odd          bool
@@ -490,7 +492,8 @@ func (p *pict) mark(b *gofastcore.Block) {
 }
 
 // sniffBytes is how much of a picture is kept, when its data is not
-// asked for, to read its size from its header.
+// asked for, to read its size from its header. A drawing of Windows is
+// kept whole all the same (word), to read the text it draws.
 const sniffBytes = 64 << 10
 
 func (r *reader) openPict(g *group) {
@@ -498,8 +501,9 @@ func (r *reader) openPict(g *group) {
 	// declares of the display of text here (displayOf, of the character
 	// properties in effect where \pict stands) is declared of it.
 	p := &pict{depth: len(r.stack), keep: sniffBytes, at: g.at, display: displayOf(&g.c)}
+	p.most = max(r.cfg.Decode.Left(), 0)
 	if r.opts.Images == gofastcore.ImagesData {
-		p.keep = max(r.cfg.Decode.Left(), 0)
+		p.keep = p.most
 	}
 	prev := r.pict
 	r.pict = p
@@ -523,6 +527,9 @@ func (p *pict) cutOff() (c picture.Cut) {
 	return c
 }
 
+// drawing reports whether the file says the picture is a drawing of Windows.
+func (p *pict) drawing() bool { return p.format == "emf" || p.format == "wmf" }
+
 func (p *pict) room() int64 { return max(p.keep-int64(len(p.data)), 0) }
 
 func (p *pict) word(name string, v int32) bool {
@@ -532,9 +539,9 @@ func (p *pict) word(name string, v int32) bool {
 	case "jpegblip":
 		p.format = "jpeg"
 	case "emfblip":
-		p.format = "emf"
+		p.format, p.keep = "emf", p.most
 	case "wmetafile":
-		p.format = "wmf"
+		p.format, p.keep = "wmf", p.most
 	case "macpict":
 		p.format = "pict"
 	case "dibitmap":
@@ -716,11 +723,26 @@ func (r *reader) endPict(p *pict) {
 		return
 	}
 	r.sawImage = true
-	// The text of WordArt drawn as this picture follows it (core's rule
-	// for authors 10); with ImagesNone it follows the note of the
-	// picture's alternative text, or stands alone where there is none.
+	r.pictN++
+	id := "pict-" + strconv.Itoa(r.pictN)
+	// What a drawing of Windows draws is read whatever Options.Images is;
+	// its bytes count as those of a picture whose data is asked for.
+	var drawn drawing
+	taken := false
+	if p.drawing() && p.n > 0 && !r.cfg.DropBody {
+		if taken = !p.cut && r.cfg.Decode.Take(int64(len(p.data))); taken {
+			drawn = r.drawn(p, id)
+		} else {
+			p.cut, r.decCut, r.drawCut = true, true, true
+		}
+	}
+	// The text that it draws, and that of WordArt drawn as this picture,
+	// follow it (core's rule for authors 10); with ImagesNone they follow
+	// the note of the picture's alternative text, or stand alone where
+	// there is none.
+	var text []gofastcore.Block
 	defer func() {
-		for _, b := range r.wordArtBlocks(p.wordArt, p.wordArtBuf, r.groupLoc(p.at)) {
+		for _, b := range append(text, r.wordArtBlocks(p.wordArt, p.wordArtBuf, r.groupLoc(p.at))...) {
 			p.mark(&b)
 			if r.shape != nil && !r.inShapeBox() {
 				r.shape.images = append(r.shape.images, b)
@@ -735,6 +757,7 @@ func (r *reader) endPict(p *pict) {
 		// picture's own or, for a shape's picture, the shape's, which is
 		// known where the shape ends. No text, no note.
 		b := altNote(r.cleanText(p.alt), r.groupLoc(p.at))
+		text = r.drawnText(drawn, p, &gofastcore.Block{Loc: b.Loc}, id)
 		p.mark(&b)
 		if b.Text != "" {
 			r.cutBuf(atBody, altCut, p.altBuf)
@@ -748,9 +771,8 @@ func (r *reader) endPict(p *pict) {
 		}
 		return
 	}
-	r.pictN++
 	// A picture in a HYPERLINK field's result is itself a link.
-	img := &gofastcore.Image{ID: "pict-" + strconv.Itoa(r.pictN), MIME: pictMIME[p.format], Href: r.linkHref()}
+	img := &gofastcore.Image{ID: id, MIME: pictMIME[p.format], Href: r.linkHref()}
 	if img.Href == "" {
 		img.Href = p.href // its own hyperlink (pihlShape in \picprop)
 	}
@@ -772,7 +794,7 @@ func (r *reader) endPict(p *pict) {
 			r.decCut = true
 		case p.format == "ddb" || p.format == "os2" || p.format == "":
 			r.unsupported++
-		case !r.cfg.Decode.Take(int64(len(p.data))):
+		case !taken && !r.cfg.Decode.Take(int64(len(p.data))):
 			r.decCut = true
 		case p.format == "dib":
 			if bmp := dibToBMP(p.data); bmp != nil {
@@ -787,8 +809,12 @@ func (r *reader) endPict(p *pict) {
 	if img.Width <= 0 || img.Height <= 0 {
 		format = "" // its header cannot be read, and so neither can it
 	}
-	r.marks.Place(img, format, p.cutOff(), 0)
 	b := gofastcore.Block{Kind: gofastcore.KindImage, Text: r.cleanText(p.alt), Image: img, Loc: r.groupLoc(p.at)}
+	if drawn.info != nil {
+		text = r.drawnText(drawn, p, &b, id)
+	} else {
+		r.marks.Place(img, format, p.cutOff(), 0)
+	}
 	p.mark(&b)
 	if r.obj != nil {
 		// The picture an object shows (its \result): it names the
@@ -965,7 +991,7 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 	if o.kind == "objlink" || o.kind == "objautlink" || !o.read || len(o.data) == 0 {
 		if r.childFits() {
 			nameCut()
-			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, 0), loc)
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, 0), loc, false)
 		}
 		return
 	}
@@ -973,7 +999,7 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 		if r.childFits() {
 			nameCut()
 			r.decCut = true
-			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, o.n), loc)
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mimeOfClass(class), nil, o.n), loc, false)
 		}
 		return
 	}
@@ -993,7 +1019,7 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 		r.linkedInFields(false)
 		if r.childFits() {
 			nameCut()
-			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mime, nil, 0), loc)
+			r.addChild(o, r.opts.ExtractChild(r.ctx, name, mime, nil, 0), loc, false)
 		}
 		return
 	}
@@ -1013,7 +1039,8 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 	// file is the object's own: o.data, which \objdata was decoded into
 	// for this object alone, a slice of it, or what oleobject reads out
 	// of it; nothing writes into it again.
-	r.addChild(o, r.opts.ExtractChild(r.ctx, fileName, mime, gofastcore.OwnedBytes(file), int64(len(file))), loc)
+	r.addChild(o, r.opts.ExtractChild(r.ctx, fileName, mime, gofastcore.OwnedBytes(file), int64(len(file))), loc,
+		r.opts.ReadsChild(fileName, mime, gofastcore.OwnedBytes(file), int64(len(file))))
 }
 
 // linkedInFields marks the fields whose results are being read as showing
@@ -1194,42 +1221,61 @@ func (r *reader) childFits() bool {
 }
 
 // addChild adds an embedded document, which stands in the body where its
-// group is in the file (Source.Origin).
-func (r *reader) addChild(o *object, d *gofastcore.Document, loc gofastcore.Location) {
+// group is in the file (Source.Origin). reads says that Options.Child can
+// be expected to read it (Options.ReadsChild).
+func (r *reader) addChild(o *object, d *gofastcore.Document, loc gofastcore.Location, reads bool) {
 	if d != nil && d.Source.Origin == nil {
 		d.Source.Origin = &gofastcore.ChildPlace{Part: r.part.Number, Loc: loc}
 	}
 	r.doc.Children = append(r.doc.Children, d)
 	if d != nil {
-		if r.objChild == nil {
-			r.objChild = map[int]int{}
+		if r.objFiles == nil {
+			r.objFiles = map[int]objectFile{}
 		}
-		r.objChild[o.id] = r.cfg.ChildrenBefore + len(r.doc.Children) // from 1, as AttrChild
+		r.objFiles[o.id] = objectFile{r.cfg.ChildrenBefore + len(r.doc.Children), reads}
 	}
 }
 
 // objectAttr is the key, never written out, by which the picture of an
-// object waits for the number of the object's document.
+// object, and the text drawn in it, wait for the object's document.
 const objectAttr = "\x00object"
 
 // linkObjectPictures gives each picture an object shows the number of
 // the object's document among the children (gofastcore.AttrChild), and
-// takes the waiting key away from every picture.
-func (r *reader) linkObjectPictures(blocks []gofastcore.Block) {
+// takes the waiting key away from every block. The text drawn in the picture
+// of a document that is read is in that document, and is taken out; the
+// label of an icon does not have the key. It
+// returns the blocks that are left.
+func (r *reader) linkObjectPictures(blocks []gofastcore.Block) []gofastcore.Block {
+	for _, l := range r.looks {
+		if l.info.Icon || !r.objFiles[l.object].reads {
+			r.remarks.Add(l.id, l.info)
+		}
+	}
+	drop := false
 	for i := range blocks {
 		b := &blocks[i]
 		v, ok := b.Attrs[objectAttr]
 		if !ok {
 			continue
 		}
-		delete(b.Attrs, objectAttr)
-		if id, err := strconv.Atoi(v); err == nil {
-			if n, ok := r.objChild[id]; ok {
-				b.Attrs[gofastcore.AttrChild] = strconv.Itoa(n)
+		id, _ := strconv.Atoi(v)
+		file := r.objFiles[id]
+		if pictureText(b) {
+			if file.reads {
+				drop = true // it keeps the key until it goes
+				continue
 			}
+		} else if file.child > 0 {
+			b.Attrs[gofastcore.AttrChild] = strconv.Itoa(file.child)
 		}
+		delete(b.Attrs, objectAttr)
 		if len(b.Attrs) == 0 {
 			b.Attrs = nil
 		}
 	}
+	if drop {
+		blocks = slices.DeleteFunc(blocks, func(b gofastcore.Block) bool { return b.Attrs[objectAttr] != "" })
+	}
+	return blocks
 }

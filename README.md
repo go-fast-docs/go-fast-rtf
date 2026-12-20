@@ -76,7 +76,7 @@ never shows, a second part of kind `stored` follows it (see below);
 | `\deleted` | left out of the text and kept as a `note` of type `deletion` with `author` (`\revauthdel` and the revision table) and `date` (`\revdttmdel`, a date and time packed in 32 bits, given in ISO 8601 with no zone, `2024-03-04T14:30:00`); `text.tracked_changes`. A packed date of zero is no date. One that is not a date (a month 0 or 13, a day its month does not have, an hour past 23), of a deletion or of a comment, is not made into another date and not dropped: `date` is then the number as written (`130218624`; for `\atndate`, its text as written, a number or not), and `input.repaired` (info) on the body gives the number of such notes. There is no key of `Metadata.Extra` for the date of a note, so it stays on the note |
 | `\field` | the result (`\fldrslt`) is in the text; the instruction (`\fldinst`) is a `note` of type `field`, with no display reason and `Attrs["stored"] = "field_code"` (Markdown and text leave it out unless `-stored` or `-stored=field_code`, as for .docx); `\xe`, `\tc` and `\tcn` entries are such notes too (`XE entry`, `TC entry`); a field nested in an instruction is written into it as `{ ... }`, and counted in warnings by its own instruction. A `SYMBOL` field whose result holds no text, as Word writes one (`{\field{\*\fldinst SYMBOL 168 \\f "Wingdings" \\s 12}{\fldrslt\f10\fs24}}`), gives its character in the text where the field stands, with the formatting, the display reasons and the link of text there; a paragraph it begins is traced from the field's group. The code is decimal, or hexadecimal after `0x`. With `\f "font"` naming Symbol, Wingdings, Wingdings 2, Wingdings 3 or Webdings, the character is the one the font draws for the code (go-fast-core's `symbol`; a code of 0x20 to 0xFF, or of 0xF020 to 0xF0FF by its low byte), U+FFFD with `text.unmapped_glyphs` where the font has none; otherwise with `\u` it is the Unicode character of that code point, with `\j` the character of the code in code page 932 (one byte or two), and with `\a` or none of these the character of the byte in the document's code page (a font `\f` names that is not one of the five is not looked at). `\h` and `\s` say nothing of the character. A field with no code that can be read, or with a code that is not a byte where a byte is asked for, gives no character; a result that has text is read as written, and nothing is added. The note of the instruction is given in every case |
 | `HYPERLINK` field | with `Options.Spans`, a span with `Href` over the result (`\l` gives `#anchor`); in a table cell, `Table.Cells[].Href`. A picture in the result (`\pict`, `\shppict`, a shape's picture), which is itself the link, carries the address as `Image.Href`, with or without `Options.Spans`; it counts against the text budget as other link targets do. A shape's or a picture's own hyperlink (the property `pihlShape`, `{\*\hl{\hlsrc ...}{\hlloc ...}}`) gives its picture's `Image.Href` where no field does, as go-fast-msbin reads it; `\l "#"`, which Word writes for no place, adds nothing |
-| `\pict` | `image` after its paragraph: `Image.ID` `pict-N` (with the pixels that are left after it for a picture that is cropped, see below), MIME from `\pngblip`, `\jpegblip`, `\emfblip`, `\wmetafile`, `\macpict`, `\dibitmap`, `\wbitmap`; pixel size from the PNG or JPEG header, or `\picw`/`\pich` for bitmaps; alt text from `wzDescription` of `\picprop` or of the shape. With `ImagesNone` there is no `image` block, and the alternative text is kept: a `note` with `type` `attribute` and `attribute` `wzDescription`, the format's own name for it, with that text, where the `image` block would stand and with its `Loc` (the `{\pict ...}` group) and the display reason the `image` block carries with images on (`hidden` where the picture stands in hidden text, where its shape or the group it is in declares it with `fHidden`, or in a header or footer that is switched off; see "What the file declares"); nothing else of the image is on the note (no link address, no size); a picture with no alternative text or only white space, its own or its shape's, gives nothing, and a shape with a description and no picture gives none with images on or off. `\nonshppict` and `\shprslt` (copies for old readers) are skipped |
+| `\pict` | `image` after its paragraph: `Image.ID` `pict-N`, MIME from `\pngblip`, `\jpegblip`, `\emfblip`, `\wmetafile`, `\macpict`, `\dibitmap`, `\wbitmap`; pixel size from the PNG or JPEG header, or `\picw`/`\pich` for bitmaps; alt text from `wzDescription` of `\picprop` or of the shape. With `ImagesNone` there is no `image` block, and the alternative text is kept: a `note` with `type` `attribute` and `attribute` `wzDescription`, the format's own name for it, with that text, where the `image` block would stand and with its `Loc` (the `{\pict ...}` group) and the display reason the `image` block carries with images on (`hidden` where the picture stands in hidden text, where its shape or the group it is in declares it with `fHidden`, or in a header or footer that is switched off; see "What the file declares"); nothing else of the image is on the note (no link address, no size); a picture with no alternative text or only white space, its own or its shape's, gives nothing, and a shape with a description and no picture gives none with images on or off. The text that a drawing of Windows draws is a `note` too ("Drawings of Windows"). `\nonshppict` and `\shprslt` (copies for old readers) are skipped |
 | the shape property `gtextUNICODE` (WordArt), of a shape or of an inline picture's `\picprop` | the WordArt's text, a `paragraph` for each of its lines, where a text box's text would be (after the picture, which comes first; with `ImagesNone` after the note of the picture's alternative text, or alone where it has none); in a header a `header` block (a watermark), as go-fast-msbin reads WordArt in slides and sheets |
 | `\shptxt`, `\dptxbxtext` | the text of a text box (of a shape, or of a Word 6/95 drawing object `\do`): its blocks follow the paragraph the shape is in, after the shape's own picture (go-fast-core's rule for authors 10); a picture or a shape in the text box follows the box's paragraph it stands in. A text box is its shape's own where it stands in the shape with nothing between them; a text box inside another's text (a drawing object's in a shape's `\shptxt`, or a `\shptxt` there) is text of the flow it stands in, and its blocks, those of the shapes in it and its pictures follow the paragraph of that text it stands in, in the order they read, as in the body. A shape in a footnote, a comment or a header that stands in a text box is read as one in a footnote, comment or header of the body: its paragraphs are the note's, after the paragraph of the note it stands in, and its picture follows the note |
 | `\object` | the object's `\result` is read as content. The embedded data (`\objdata`, an OLE 1.0 object) is taken out of its OLE wrapping by go-fast-core's `oleobject`, as go-fast-msbin and go-fast-ooxml take theirs, and handed to `Options.Child`: the file a `Package` object wraps, under its own label; the file in the `Package` (an Office Open XML file), `CONTENTS` (a PDF, for one) or `\x01Ole10Native` stream of an OLE2 object; a Word, Excel or PowerPoint 97-2003 document as the compound file it is, named with its extension. The media type is the one the object's class gives (`Excel.Sheet.12` an .xlsx file, `AcroExch.Document` a PDF), with the format's extension added to the name (`Excel.Sheet.12.xlsx`), or, where the class gives none, the file's first bytes (a PDF, an RTF file, a compound file); otherwise it is empty. An equation (an object of class `Equation.N`, Equation Editor's and MathType's, or one holding an `Equation Native` stream) is counted as an equation in `input.unread_content` and not handed on; its `\result`, the picture of it, is read. Linked objects, and embedded objects that say they are links, are listed, not read, and counted in `input.external_reference` |
@@ -198,7 +198,7 @@ Besides the shared codes (`limit.exceeded`, `part.no_text`,
 pictures alone, whether they have alternative text or not and whatever
 `Options.Images` is: with `ImagesNone` the notes of their alternative
 text, the library's only notes of type `attribute`, do not make the body
-one with text:
+one with text, nor does the text drawn in a picture:
 
 | Code | Severity | What happened |
 |---|---|---|
@@ -207,7 +207,7 @@ one with text:
 | `input.active_content` | info | a `DDE` or `DDEAUTO` field (its instruction is the field's note), a `MACROBUTTON` field, which runs a macro when clicked (its instruction, which names the macro, is the field's note; counted as a "field that runs a macro", as go-fast-msbin and go-fast-ooxml count it and as go-fast-odf counts a `text:execute-macro` field), a `HYPERLINK` field whose address is `javascript:` or `vbscript:`, which runs a script when followed (read by go-fast-core's `fieldcode.ScriptLink`; its instruction is the field's note and its address the link's; counted as an "address that runs a script (javascript:, vbscript:)", as go-fast-html counts such a link), an ActiveX control (`\objocx`; its data is handed to `Options.Child`), a `PRINT` field, which sends its instruction's text to the printer when the document is printed (its instruction is the field's note; "field that sends code to the printer"), a form field that runs a macro on entry or exit (the macros named on the field's note; a "field that runs a macro", as a `MACROBUTTON` field is, once for the field); nothing was run. A `CONTROL` or `HTMLCONTROL` field is not counted by its instruction: the `\objocx` object of its result is the control, counted once. The message, worded by go-fast-core's `ActiveContentMessage` as in every go-fast library, names each kind with its number: "2 DDE fields, 1 ActiveX control; none of it is run" |
 | `text.tracked_changes` | info | the document has insertions (`\revised`) or deletions (`\deleted`) |
 | `text.unmapped_glyphs` | warning | bytes in a code page that is not decoded, bytes above 0x9F (pairs, in a double-byte code page) their code page leaves undefined, codes a symbol font gives no character for, bytes above 0x7F in another font with `\fcharset2` other than 0xB7, unpaired surrogates. One warning for the body: with more than one code page it gives the total, says what happened in each of the first eight (in the order of their numbers) and counts the rest. The first 64 code pages met are counted one by one; past them the rest are counted together, and the message says "at least" so many more |
-| `image.as_stored` | warning | with `ImagesData`, an image that the document crops, or a JPEG of four inks, is given as it is stored, as its format is not decoded here, it is damaged, or a limit leaves no room for it ("Cropped pictures") |
+| `image.as_stored` | warning | with `ImagesData`, a JPEG of four inks, or the bitmap of a drawing, that cannot be made is given as it is stored, as it is damaged, or a limit leaves no room for it ("Cropped pictures", "Drawings of Windows") |
 | `image.unsupported_encoding` | warning | with `ImagesData`, a picture in a format whose bytes cannot be given as a file (device-dependent bitmap, OS/2 metafile, no format named) |
 | `input.trailing_data` | info | data follows the document's closing brace; the message gives how many bytes. Its text is in the stored part as `after_end`. On the document when there is no stored part to carry it |
 | `input.unread_content` | warning | content this version does not read: equations (`\mmath`, and equation objects); a form field outside a field, whose macros no note names ("field that runs a macro (what it runs)"); the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library, names it with the count: "2 equations" |
@@ -224,7 +224,7 @@ This library has no codes of its own. `rtf.unread_content` and `rtf.control_char
 |---|---|---|
 | `Limits.MaxInputBytes` | 1 GiB | the file; larger is `ErrLimitExceeded` |
 | `Limits.MaxTextBytes` | 256 MiB and 8 times the size of the file (core) | text of blocks, cells, markers and link targets, with go-fast-core's costs (`BlockCost` for a block; for a table `RowCost` for each row, `CellCost` for each cell, the empty cells that make its rows a grid included, and `DetailCost` for each cell that has a link with `Options.Spans`), shared with embedded documents; the body is cut off at the limit with `limit.exceeded`, worded by core's `TextLimitMessage`: "the limit on text (Limits.MaxTextBytes) was reached; the document is cut off there" |
-| `Limits.MaxDecodedBytes` | 1 GiB | picture bytes kept with `ImagesData`, embedded object data and encapsulated HTML handed to `Options.Child`, shared with embedded documents; past it, pictures have no data and objects are listed, not read, with `limit.exceeded` worded by core's `DecodeLimitMessage`; encapsulated HTML past it is listed and not handed on (the RTF is read), with `limit.exceeded` on the document |
+| `Limits.MaxDecodedBytes` | 1 GiB | picture bytes kept with `ImagesData`, WMF and EMF drawings whatever `Options.Images` is, embedded object data and encapsulated HTML handed to `Options.Child`, shared with embedded documents; past it, pictures have no data, the text drawn in them is not read, and objects are listed, not read, with `limit.exceeded` worded by core's `DecodeLimitMessage`; encapsulated HTML past it is listed and not handed on (the RTF is read), with `limit.exceeded` on the document |
 | `Extractor.MaxGroupDepth` | 1024 | nesting of groups; deeper groups are not read, with `limit.exceeded` |
 | `Limits.MaxDepth` | 4 (core) | nesting of embedded documents; an object past it is listed with `limit.exceeded` (core's `ExtractChild`) |
 
@@ -254,7 +254,8 @@ bytes: on the body for what goes to the body, on the stored part for
 stored data (on the document when there is no stored part), and on the
 document for metadata, the names of embedded objects and the objects
 not listed. Without
-`ImagesData`, at most 64 KiB of a picture is decoded, to read its size.
+`ImagesData`, at most 64 KiB of a picture is decoded, to read its size, but
+for a WMF or EMF drawing, which is decoded whole for its text.
 
 Other bounds apply to data that is only used inside the library, never
 given, and say nothing: a style name is read up to 512 bytes, only to
@@ -271,40 +272,61 @@ Table nesting deeper than 64 is taken as 64.
 
 ## Cropped pictures
 
-A picture that the document crops is given cropped, as go-fast-core's
-README has it (Images): what `\piccropl`, `\piccropr`, `\piccropt` and
-`\piccropb` cut off, as parts of `\picwgoal` and `\pichgoal`, is not in
-the data (`Options.Images` `ImagesData`). `Image.Crop` says what is cut
-off and how large the picture is whole, `Image.ID` has the pixels that are
-left (`pict-2-crop43-0-298-50`), and the size is that of the part that is
-shown, with `ImagesMeta` too. The picture of a shape has these words as
-that of the text does; the shape's own `cropFromLeft`, `cropFromRight`,
-`cropFromTop` and `cropFromBottom`, which say the same, are not read.
+A picture that the document crops is given whole, as the file holds it,
+also what the document does not show, so that a program sees all that is in
+its documents. `Image.Crop` says what `\piccropl`, `\piccropr`, `\piccropt`
+and `\piccropb` cut off, as parts of `\picwgoal` and `\pichgoal`, and the
+size of the picture whole, with `ImagesMeta` too, so that a program can cut
+the part shown itself; it is absent for a picture that is not cropped.
+`Image.ID` and the size are those of the whole picture. A side below zero,
+which adds a border, is not added and not said; a crop of less than half a
+pixel is none. The picture of a shape has these words as that of the text
+does; the shape's own `cropFromLeft`, `cropFromRight`, `cropFromTop` and
+`cropFromBottom`, which say the same, are not read. A shape that is turned
+or mirrored, or that is not a rectangle, gives its picture upright and as
+a rectangle.
 
-A PNG or JPEG that is cropped is decoded by Go's `image/png` or
-`image/jpeg` and written again, a JPEG at quality 92. Its header says
-before that what it takes: no more than 268,435,456 pixels, 100 scans of a
-JPEG and 1 GiB of memory, and for all the pictures of a document and those
-embedded in it 8 times `MaxDecodedBytes`, counted apart from it as
-go-fast-core reckons it (`picture.Floor`). Past that it is given as it is
-stored, with `image.as_stored` and `limit.exceeded`. The data made may be
-as much as `MaxDecodedBytes`; past that too a picture is given as it is
-stored. Each stored picture is given once. Pictures are made several at a
-time, with `Options.Workers` as many at most (all the CPUs by default) and
-with up to 256 MiB for all that are made at once; a photograph of 12
-megapixels takes about a quarter of a second of one worker, and the
-document is the same with any number of workers. A cropped picture of another
-format, a damaged one and one that is cropped to nothing are given so too,
-with `image.as_stored`. A picture that is not cropped is given with the
-bytes of the file, but for a JPEG of four inks (below). A shape that is
-turned or mirrored, or that is not a rectangle, gives its picture upright
-and as a rectangle.
+**A JPEG of four inks (CMYK) is given as an RGB JPEG**, as go-fast-core's
+README has it (Images): few programs show the colours of inks, and some
+show them inverted. Its `Image.ID` does not say so. It is decoded by Go's
+`image/jpeg` and written again at quality 92. Its header says before that
+what it takes: no more than 268,435,456 pixels, 100 scans and 1 GiB of
+memory, and for all the pictures of a document and those embedded in it 8
+times `MaxDecodedBytes`, counted apart from it as go-fast-core reckons it
+(`picture.Floor`). Past that it is given as it is stored, with
+`image.as_stored` and `limit.exceeded`. The data made may be as much as
+`MaxDecodedBytes`; past that too a picture is given as it is stored. Each
+stored picture is given once. Pictures are made several at a time, with
+`Options.Workers` as many at most (all the CPUs by default) and with up to
+256 MiB for all that are made at once, and the document is the same with
+any number of workers. One that cannot be decoded is given as it is
+stored, with the warning `image.as_stored`.
 
-**A JPEG of four inks (CMYK) is given as an RGB JPEG**, also where the
-document neither crops nor turns it, as go-fast-core's README has it
-(Images): few programs show the colours of inks, and some show them
-inverted. Its `Image.ID` does not say so. One that cannot be decoded is
-given as it is stored, with the warning `image.as_stored`.
+## Drawings of Windows
+
+A picture that the file says is a WMF or EMF (`\wmetafile`, `\emfblip`) is
+read for two things, by go-fast-core's `metafile` and as its README has them
+(Images). One that paints one bitmap and nothing else that is seen is given
+as that bitmap: a PNG, with `-bitmap` in its `Image.ID` (`pict-2-bitmap`).
+Any other is given as it is stored; it is never drawn. The text that it draws
+is a `note` of type `picture_text` after it, before that of WordArt, with the
+same place, and with `ImagesNone` too: the labels of a diagram, or the cells
+of an embedded worksheet. RTF holds a picture again at every place that shows
+it, such as the header of every section; the text of equal ones is given
+once, and `Attrs["picture"]` is the ID of the first of them. What cannot be
+read of these drawings (records of EMF+, damage, text whose characters the
+file does not give) is counted in `input.unread_content`.
+
+The picture of an embedded object has the number of its file in
+`Document.Children` as `Attrs["child"]`. Where `Options.Child` can be expected
+to read the file (`Options.ReadsChild`), the text drawn in the picture is left
+out, as the file itself has it, but for the label of an icon, which the file
+does not have. The command says so (`Options.ChildReads`) of
+every embedded file that begins as an RTF file does, but not where
+`-children=false` leaves the embedded files out of Markdown and text.
+
+Other drawings (`\macpict`, `\pmmetafile`) are given as they are stored, or
+with no data, and their text is not read and not counted.
 
 ## What is not read
 
@@ -353,7 +375,7 @@ output, `report.images` for `-o report.md`. A picture has one file, named
 after its bytes, and nothing in the folder is ever replaced (go-fast-core's
 README, Images). A picture with no file and no address of the web is the
 comment `<!-- image -->` in Markdown, with its alternative text on the next
-line.
+line, as a link where the picture stands in one.
 
 Messages go to standard error; the exit status is 1 if a file could not be
 read.
