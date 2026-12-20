@@ -282,12 +282,25 @@ the part shown itself; it is absent for a picture that is not cropped.
 which adds a border, is not added and not said; a crop of less than half a
 pixel is none. The picture of a shape has these words as that of the text
 does; the shape's own `cropFromLeft`, `cropFromRight`, `cropFromTop` and
-`cropFromBottom`, which say the same, are not read.
+`cropFromBottom`, which say the same, are not read. A shape that is turned
+or mirrored, or that is not a rectangle, gives its picture upright and as
+a rectangle.
 
 **A JPEG of four inks (CMYK) is given as an RGB JPEG**, as go-fast-core's
 README has it (Images): few programs show the colours of inks, and some
-show them inverted. Its `Image.ID` does not say so. One that cannot be
-decoded is given as it is stored, with the warning `image.as_stored`.
+show them inverted. Its `Image.ID` does not say so. It is decoded by Go's
+`image/jpeg` and written again at quality 92. Its header says before that
+what it takes: no more than 268,435,456 pixels, 100 scans and 1 GiB of
+memory, and for all the pictures of a document and those embedded in it 8
+times `MaxDecodedBytes`, counted apart from it as go-fast-core reckons it
+(`picture.Floor`). Past that it is given as it is stored, with
+`image.as_stored` and `limit.exceeded`. The data made may be as much as
+`MaxDecodedBytes`; past that too a picture is given as it is stored. Each
+stored picture is given once. Pictures are made several at a time, with
+`Options.Workers` as many at most (all the CPUs by default) and with up to
+256 MiB for all that are made at once, and the document is the same with
+any number of workers. One that cannot be decoded is given as it is
+stored, with the warning `image.as_stored`.
 
 ## Drawings of Windows
 
