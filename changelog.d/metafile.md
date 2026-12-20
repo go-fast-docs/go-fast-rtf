@@ -1,9 +1,0 @@
-- **The text drawn in WMF and EMF pictures is read.** It was left out without a word. It is a `note` of type `picture_text` after the picture, with the picture's place, for every value of `Options.Images`: the labels of a diagram, or the cells of an embedded worksheet. Equal pictures, of which RTF holds a copy at every place, have it once. Of 1,320 development files, 7 have 115 such notes.
-  - A drawing whose records are of EMF+ alone, that is damaged, or whose text cannot be turned into characters is counted in `input.unread_content`.
-  - These pictures are now decoded whole with `ImagesMeta` and `ImagesNone` too, and count against `Limits.MaxDecodedBytes`. Where it is reached, the message of `limit.exceeded` says that the text drawn in pictures is not read.
-- **A WMF or EMF picture that paints one bitmap and nothing else is given as that bitmap**, a PNG, with `-bitmap` in its `Image.ID`. It was given as the WMF or EMF file.
-- **The `MIME` of a WMF or EMF picture follows its bytes** where the file names the other of the two.
-- **Where `Options.ReadsChild` says that an embedded file is read, the text drawn in its picture is left out**, as the file itself has it. The label of an icon is given all the same: the file does not have it. `Attrs["child"]` names the file as before.
-  - The command sets `Options.ChildReads` for the files that begin as RTF does. With `-children=false` in Markdown and text, which leaves the embedded files out, the text is given. None of the development files has a drawn text for such a file.
-  - New `TestPreviewText` and `TestReads` of the command.
-  - New `TestDrawings`, `TestDrawingNotRead`, `TestObjectPictures`, `TestDrawingLimits`, `TestDrawingOfHTML`.

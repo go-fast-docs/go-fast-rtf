@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.14.0 (2026-12-20)
+
+- **Pins go-fast-core v0.12.1 (from v0.10.0)**: `gofastrtf` takes its shared flags for formatting and pictures (README; go-fast-core's README, Inline Markdown, Images and Commands).
+  - **Markdown has the formatting and the links of the document: `-spans` is on for it, and `-emphasis` with it.** `-emphasis=false` leaves out bold, italic and the like and keeps the links; `-spans=false` leaves out the links of text too, and gives the text as it was but for pictures and the end of a heading like `Code #`, now `Code \#`. No option brings back two things: the line of a picture with no address was `![](its ID)`, a link that led nowhere, and is `<!-- image -->` with the alternative text on the next line, as a link where the picture stands in one; and a link to a script (`javascript:`, `vbscript:`, `data:`), which `-spans` wrote, is its text alone. The Markdown a Go program gets has the formatting when it sets `Options.Spans`, and the escapes in any case; `RenderOptions.NoEmphasis` leaves both out.
+  - The Markdown of the 1,320 development files grows by 1.1%. In JSON only pictures change, as the next entries say.
+  - **`-images files` and `-images-dir` save pictures to files, which Markdown and JSON link to.** A picture has one file, named after its bytes; nothing in the folder is ever replaced or removed; a document whose picture cannot be saved fails and is not written.
+  - New `TestPicturesAndFormatting` in the command.
+- **The text drawn in WMF and EMF pictures is read.** It was left out without a word. It is a `note` of type `picture_text` after the picture, with the picture's place, for every value of `Options.Images`: the labels of a diagram, or the cells of an embedded worksheet. Equal pictures, of which RTF holds a copy at every place, have it once. Of 1,320 development files, 7 have 115 such notes.
+  - A drawing whose records are of EMF+ alone, that is damaged, or whose text cannot be turned into characters is counted in `input.unread_content`.
+  - These pictures are now decoded whole with `ImagesMeta` and `ImagesNone` too, and count against `Limits.MaxDecodedBytes`. Where it is reached, the message of `limit.exceeded` says that the text drawn in pictures is not read.
+- **A WMF or EMF picture that paints one bitmap and nothing else is given as that bitmap**, a PNG, with `-bitmap` in its `Image.ID`. It was given as the WMF or EMF file.
+- **The `MIME` of a WMF or EMF picture follows its bytes** where the file names the other of the two.
+- **Where `Options.ReadsChild` says that an embedded file is read, the text drawn in its picture is left out**, as the file itself has it. The label of an icon is given all the same: the file does not have it. `Attrs["child"]` names the file as before.
+  - The command sets `Options.ChildReads` for the files that begin as RTF does. With `-children=false` in Markdown and text, which leaves the embedded files out, the text is given. None of the development files has a drawn text for such a file.
+  - New `TestPreviewText` and `TestReads` of the command.
+  - New `TestDrawings`, `TestDrawingNotRead`, `TestObjectPictures`, `TestDrawingLimits`, `TestDrawingOfHTML`.
+- **`Image.Crop` says what the document cuts off a picture**, at each side, as parts of the picture stored, and the size of that picture, with `ImagesMeta` too; it is absent for a picture that is not cropped. The picture itself is given whole, as before, with its ID and size: a program sees all that the file holds and can cut the part shown itself.
+  - Read are `\piccropl`, `\piccropr`, `\piccropt` and `\piccropb`, as parts of `\picwgoal` and `\pichgoal`. Of 1320 development files, 6 crop a picture.
+  - A border that a document adds (a side below zero) is not added, and a crop of less than half a pixel is none.
+  - The schema version is 0.5 (go-fast-core): an image has a new field `crop`; `id`, `width`, `height` and `data` are those of the picture as the file stores it, as before.
+  - New `TestPictureCropped`; it failed before the change.
+- **A JPEG of printing inks (CMYK) is given as an RGB JPEG**: the data was the file's own bytes, of which few programs show the colours and some show them inverted.
+  - `Image.ID` and the size are the same as before. The colours are made as go-fast-pdf makes them (`picture.Inks`), not by the profile in the file. One that cannot be decoded, or that a limit leaves no room for, is given as it is stored, with the new warning `image.as_stored`.
+  - Of the development files, 1 of 1320 has one.
+  - New `TestPictureInks`; it failed before the change.
+- **Pictures that are made are made several at a time**, on the workers of `Options.Workers` (go-fast-core, `picture.NewDelivery`), with up to 256 MiB for all that are made at once: a JPEG of printing inks, made RGB, and the bitmap of a drawing. The document and its warnings are the same with any number of workers.
+  - New `TestPictureAnyWorkers`, `TestPictureInLastPart`, `TestPictureAsShownCancelled` and `TestPictureNames`.
+
 ## v0.13.0 (2026-12-16)
 
 - **Pins go-fast-core v0.8.0 (from v0.7.1): Markdown keeps every list item an item and a footnote a paragraph; the JSON is unchanged.** v0.8.0 changes what `Markdown()` and `Text()` write: a list item whose marker Markdown does not read as one begins a bullet item with it (`- 一、 test` where it was `一、 test`, run on into the item before), and a nested item is written under the nearest item above it (go-fast-core's CORE-R8); a footnote is a paragraph that begins `\[^1]: `, not a footnote definition, which renderers drop when nothing refers to it (CORE-R3); a line that begins `<TABLE/>` or the like is escaped, `\<TABLE/>`, so that it is not read as HTML (CORE-R2); and a table whose cells hold no text is left out of Markdown and text. For a caller that gives no `Options.Child`, the `child.not_extracted` of an embedded object is now a warning, not info (CORE-R16), and the count the command writes on standard error (`Document.Remarks`) now takes in the warnings of embedded documents (CORE-R15). v0.7.2, which this pin passes over, adds `numfmt.Format.TextKept` and `blocktext`'s `KeepStated` and `KeepEnds`, none of which this library uses. No test of this library expected the old output.
