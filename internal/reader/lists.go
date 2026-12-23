@@ -270,6 +270,15 @@ func (r *reader) levelByte(b byte) {
 	}
 }
 
+// levelPage is the code page of the bytes of \leveltext, as far as the
+// file has named it there.
+func (r *reader) levelPage() int {
+	if lr := r.levelText; lr != nil && lr.cp != 0 {
+		return lr.cp
+	}
+	return r.ansicpg
+}
+
 // levelRune adds a character of \leveltext given by \uN.
 func (r *reader) levelRune(c rune) {
 	if lr := r.levelText; lr != nil && len(lr.raw) <= maxLabelLen {

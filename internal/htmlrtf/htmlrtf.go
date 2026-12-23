@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/go-fast-docs/go-fast-core/charset"
 	"github.com/go-fast-docs/go-fast-rtf/internal/token"
 )
 
@@ -60,8 +61,9 @@ var special = map[string]rune{
 // it is at most limit bytes; past that it stops and sets Cut. Groups
 // nested deeper than maxDepth are not read. Reading stops, without
 // Found, at the first content of a document that does not declare
-// \fromhtml1.
-func Extract(ctx context.Context, src io.Reader, limit int64, maxDepth int) (Result, error) {
+// \fromhtml1. Text that raw says is UTF-8, whatever the code page, is
+// written as character references.
+func Extract(ctx context.Context, src io.Reader, raw *token.Raw, limit int64, maxDepth int) (Result, error) {
 	lex := token.New(src)
 	defer lex.Release()
 	res := Result{CodePage: 1252}
@@ -92,6 +94,8 @@ func Extract(ctx context.Context, src io.Reader, limit int64, maxDepth int) (Res
 	// content is called at the first token that is content; it says
 	// whether to go on.
 	content := func() bool { return res.Found }
+	var dec charset.Decoder // of text that is UTF-8 where the code page is another
+	dec.Reset(charset.UTF8)
 	n := 0
 	var t token.Token
 	for {
@@ -271,7 +275,12 @@ func Extract(ctx context.Context, src io.Reader, limit int64, maxDepth int) (Res
 			if ucLeft > 0 {
 				k := min(int(ucLeft), len(data))
 				ucLeft -= int32(k)
-				data = data[k:]
+				if res.Found && k < len(data) && data[k] >= utf8.RuneSelf && raw.UTF8(ctx, res.CodePage) {
+					raw.Used = true
+					data = token.SkipRest(data[:k], data[k:])
+				} else {
+					data = data[k:]
+				}
 			}
 			if len(data) == 0 {
 				continue
@@ -279,8 +288,21 @@ func Extract(ctx context.Context, src io.Reader, limit int64, maxDepth int) (Res
 			if !content() {
 				return res, nil
 			}
-			if on {
-				ok = emit(data...)
+			for on && ok && len(data) > 0 {
+				k := 0
+				for k < len(data) && data[k] < utf8.RuneSelf {
+					k++
+				}
+				if k == len(data) || !raw.UTF8(ctx, res.CodePage) {
+					ok = emit(data...)
+					break
+				}
+				raw.Used = true
+				ok = emit(data[:k]...)
+				for ; ok && k < len(data) && data[k] >= utf8.RuneSelf; k++ {
+					dec.Byte(data[k], func(c rune, _ bool) { ok = ok && emitRune(emit, res.CodePage, c) })
+				}
+				data = data[k:]
 			}
 		case token.Hex:
 			if ucLeft > 0 {
@@ -305,6 +327,9 @@ func Extract(ctx context.Context, src io.Reader, limit int64, maxDepth int) (Res
 	// A read that failed is an error wherever in the file it failed, as
 	// the reader of the document has it.
 	if err := lex.Err(); err != nil {
+		return Result{}, err
+	}
+	if err := raw.Err(); err != nil {
 		return Result{}, err
 	}
 	if !emit() {

@@ -11,6 +11,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 	"github.com/go-fast-docs/go-fast-rtf/internal/htmlrtf"
 	"github.com/go-fast-docs/go-fast-rtf/internal/reader"
+	"github.com/go-fast-docs/go-fast-rtf/internal/token"
 )
 
 // Values of Attrs["stored"] particular to RTF. It is core's value,
@@ -148,7 +149,8 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	case depth < 0:
 		depth = 1 << 30
 	}
-	html, htmlCut, err := extractHTML(ctx, opts, io.NewSectionReader(r, start, size-start), dec, depth)
+	raw := &token.Raw{Open: func() io.Reader { return io.NewSectionReader(r, start, size-start) }}
+	html, htmlCut, err := extractHTML(ctx, opts, raw, dec, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +162,7 @@ func (e *Extractor) Extract(ctx context.Context, r io.ReaderAt, size int64, opts
 	}
 	doc, err := reader.Read(ctx, io.NewSectionReader(r, start, size-start), reader.Config{
 		Opts: opts, MaxGroupDepth: depth, Decode: dec, Text: text,
-		DropBody: hasBlocks(html), Base: start, ChildrenBefore: before,
+		DropBody: hasBlocks(html), Base: start, Raw: raw, ChildrenBefore: before,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -195,8 +197,8 @@ const HTMLName = "body.html"
 // text/html. It returns nil for a document that does not declare it. The
 // HTML counts against the decode budget; HTML longer than the budget
 // allows is not handed over, the child is listed only, and cut is true.
-func extractHTML(ctx context.Context, opts *gofastcore.Options, src io.Reader, dec *gofastcore.DecodeBudget, depth int) (doc *gofastcore.Document, cut bool, err error) {
-	res, err := htmlrtf.Extract(ctx, src, max(dec.Left(), 0), depth)
+func extractHTML(ctx context.Context, opts *gofastcore.Options, raw *token.Raw, dec *gofastcore.DecodeBudget, depth int) (doc *gofastcore.Document, cut bool, err error) {
+	res, err := htmlrtf.Extract(ctx, raw.Open(), raw, max(dec.Left(), 0), depth)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, false, ctx.Err()

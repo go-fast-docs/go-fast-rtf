@@ -175,6 +175,7 @@ func (r *reader) word(t *token.Token) {
 	case "ansicpg":
 		if has && v > 0 {
 			r.setCodePage(int(v))
+			r.cpNamed = true
 		}
 	case "deff":
 		r.deff = v

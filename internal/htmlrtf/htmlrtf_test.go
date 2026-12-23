@@ -12,7 +12,7 @@ import (
 func TestNested(t *testing.T) {
 	// htmltag groups nested deeper than the limit are not read.
 	src := `{\rtf1\fromhtml1 ` + strings.Repeat(`{\*\htmltag0 <b>`, 100) + strings.Repeat(`}`, 100) + `}`
-	res, err := Extract(context.Background(), strings.NewReader(src), 1<<20, 10)
+	res, err := Extract(context.Background(), strings.NewReader(src), nil, 1<<20, 10)
 	if err != nil || !res.Found || string(res.HTML) != strings.Repeat("<b>", 9) {
 		t.Errorf("res %+v err %v", res, err)
 	}
@@ -20,7 +20,7 @@ func TestNested(t *testing.T) {
 
 func TestCut(t *testing.T) {
 	src := `{\rtf1\fromhtml1 {\*\htmltag0 0123456789}}`
-	res, _ := Extract(context.Background(), strings.NewReader(src), 5, 10)
+	res, _ := Extract(context.Background(), strings.NewReader(src), nil, 5, 10)
 	if !res.Found || !res.Cut || res.HTML != nil {
 		t.Errorf("res %+v", res)
 	}
@@ -37,7 +37,7 @@ func FuzzExtract(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		timer := time.AfterFunc(5*time.Second, func() { panic(fmt.Sprintf("slow input: %q", b)) })
 		defer timer.Stop()
-		res, err := Extract(context.Background(), bytes.NewReader(b), 1<<16, 64)
+		res, err := Extract(context.Background(), bytes.NewReader(b), nil, 1<<16, 64)
 		if err != nil {
 			return
 		}

@@ -122,7 +122,17 @@ is alpha, and a Wingdings `\listtext` bullet, or text in Wingdings in a
 whose result holds no text gives its character from its instruction: see
 `\field` above). A code the font gives no character for is
 U+FFFD with `text.unmapped_glyphs`. Other code pages (Johab 1361, ...) are not
-decoded. The ligatures
+decoded.
+
+Some programs write characters that are not escaped as UTF-8, whatever code
+page the file names, if any. Where every such byte in the file, outside
+`\binN` data and what follows the document's end, is part of a character of
+UTF-8, they are read as UTF-8, with `text.encoding_detected`; this is so for
+metadata, list labels and the HTML of a `\fromhtml1` document too. `\'hh`
+escapes stay in their code page, text in a double-byte code page is read in
+that, and typed bytes in a symbol font stay codes of the font. One such byte
+that is not UTF-8, and all of them are read in their code page. The file is
+read a second time to decide this, and only where it has such a byte. The ligatures
 U+FB00 to U+FB06 (Mac Roman has two) are written as their letters.
 
 Destinations marked `\*` that this library does not know are skipped, as the
@@ -213,6 +223,7 @@ one with text, nor does the text drawn in a picture:
 | `input.unread_content` | warning | content this version does not read: equations (`\mmath`, and equation objects); a form field outside a field, whose macros no note names ("field that runs a macro (what it runs)"); the message, worded by go-fast-core's `UnreadContentMessage` as in every go-fast library, names it with the count: "2 equations" |
 | `input.stream_damaged` | warning | an embedded object's compound file could not be read to its end; what was read of its file is handed on. The message gives the number of objects |
 | `text.control_characters_removed` | info | control characters with no meaning as text (in `\'xx`, `\uN` or the bytes of the text) were removed, in the body or the metadata; the message gives the count. One in a level's `\leveltext` is left out of each label the library writes from it and counted for each. Raw line breaks in the source are not text and are not counted. Those in the bytes after the end of the document, which the stored part gives, are left out and not counted. A code point from U+0080 to U+009F is not removed and not counted here (`text.c1_read_as_windows_1252`) |
+| `text.encoding_detected` | warning | characters that are not escaped are all valid UTF-8 and were read as UTF-8; the message gives the code page the file names, or says that it names none. Once, on the document |
 | `text.c1_read_as_windows_1252` | warning | code points from U+0080 to U+009F were read as the windows-1252 characters of their values (U+0080 as the euro sign, U+0092 as the right single quotation mark; U+0085 is the ellipsis, not a line end and not white space), and those of the five values windows-1252 leaves undefined (U+0081, U+008D, U+008F, U+0090, U+009D) were replaced by U+FFFD: the rule of the series (go-fast-core's README, Text conventions), by go-fast-core's `clean` and `blocktext`. None is removed. Such a code point is one written as `\uN` (`\u146?` for an apostrophe), or the one a byte 0x80 to 0x9F stands for where the code page of the text gives the byte no character (in windows-1252 the five above; `\'98` in 1251; `\'80` alone in 932) or, in ISO 8859-2 to 8859-8, 8859-10 and 8859-13 to 8859-15 (code pages 28592 to 28598, 28600 and 28603 to 28605), is a control of that standard, all 32 of them. A byte its code page gives a character (`\'80` to `\'9f` in windows-1252 but the five) is that character, as it always was, and is not counted. The same in every text the library gives: the body, table cells, labels (one in a level's `\leveltext` is counted for each label written from it), headers, notes, names, the metadata and the stored text. Those of text that is read and given nowhere (the name of a style) are not counted. Two strings are cleaned by go-fast-core with no count, which it gives none of for a bounded name: the label of a file embedded as a Package (`oleobject.Unpackage`), and a link's address once its parts are put together (`clean.Address`; each part is counted before). One warning on the body; the message, worded by go-fast-core as in every library, gives both counts |
 | `text.numbering_format_unknown` | warning | label numbers were written in decimal because go-fast-core's `numbering` does not write their format: the label of a list item the library writes from the list table (a `\levelnfc` such as 45, `hebrew1`), and the number of a footnote or an endnote (`\ftnndbnum`). Each number has its value; the label is not the one the document shows. Only the numbers of labels given are counted: not those of an item whose label the file writes (`\listtext`), of an empty item, or of a note with no text. One warning on the body; the message, worded by go-fast-core's `numbering.UnknownFormats` as in every library, gives the count for each format by its name: "3 label numbers in the numbering format "hebrew1" were written in decimal, as the format is not known" |
 

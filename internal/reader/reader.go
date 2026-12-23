@@ -37,6 +37,9 @@ type Config struct {
 	// Base is where the stream begins in the file: blocks' offsets are in
 	// the file's bytes.
 	Base int64
+	// Raw says whether text that is not escaped is UTF-8, whatever the
+	// code page; nil is no.
+	Raw *token.Raw
 	// ChildrenBefore is the number of children the caller puts before the
 	// document's own (the HTML a \fromhtml1 document encapsulates), so
 	// that an object's picture numbers its document among them all.
@@ -388,6 +391,7 @@ type reader struct {
 	stop      bool
 	depthCut  bool
 	repaired  string
+	cpNamed   bool // the file has \ansicpgN
 	delivered map[string]bool
 	// cuts are the fixed bounds of this library that left content out,
 	// each reported once, on the part that lost it.
@@ -531,6 +535,9 @@ func (r *reader) run() error {
 	// was read before it is not the document, and a file that ends early
 	// (below) is another thing, which the reader does not fail on.
 	if err := r.lex.Err(); err != nil {
+		return err
+	}
+	if err := r.cfg.Raw.Err(); err != nil {
 		return err
 	}
 	if !r.ended && !r.textCut && !r.stop {
@@ -835,8 +842,16 @@ func (r *reader) text(data []byte) {
 			r.ucLeft -= int32(n)
 			data = data[n:]
 		}
-		for _, b := range data {
-			r.levelByte(b)
+		for len(data) > 0 {
+			if data[0] >= utf8.RuneSelf && r.cfg.Raw.UTF8(r.ctx, r.levelPage()) {
+				r.cfg.Raw.Used = true
+				c, n := utf8.DecodeRune(data)
+				r.levelRune(c)
+				data = data[n:]
+				continue
+			}
+			r.levelByte(data[0])
+			data = data[1:]
 		}
 		return
 	case dColorTbl, dListTable, dListOverrideTable, dWords, dRevTbl:
@@ -855,7 +870,12 @@ func (r *reader) text(data []byte) {
 	if r.ucLeft > 0 {
 		n := min(int(r.ucLeft), len(data))
 		r.ucLeft -= int32(n)
-		data = data[n:]
+		if n < len(data) && data[n] >= utf8.RuneSelf && r.cfg.Raw.UTF8(r.ctx, r.codePage()) {
+			r.cfg.Raw.Used = true
+			data = token.SkipRest(data[:n], data[n:])
+		} else {
+			data = data[n:]
+		}
 	}
 	if len(data) == 0 {
 		return
@@ -884,6 +904,7 @@ func (r *reader) text(data []byte) {
 		}
 		r.emitChar(c, ok, cp)
 	}
+	emitUTF8 := func(c rune, ok bool) { r.emitChar(c, ok, 65001) }
 	for i := 0; i < len(data); {
 		b := data[i]
 		if b >= ' ' && b < 0x7F && !charByChar && r.dec.ASCII(cp) {
@@ -915,6 +936,11 @@ func (r *reader) text(data []byte) {
 		}
 		if b < 0x20 {
 			r.removed++
+			continue
+		}
+		if b >= utf8.RuneSelf && r.cfg.Raw.UTF8(r.ctx, cp) {
+			r.cfg.Raw.Used = true
+			r.dec.Byte(65001, b, emitUTF8)
 			continue
 		}
 		r.dec.Byte(cp, b, emit)
@@ -1212,6 +1238,14 @@ func (r *reader) finish() {
 		case b.Text != "" || b.Table != nil:
 			hasText = true
 		}
+	}
+	if r.cfg.Raw != nil && r.cfg.Raw.Used {
+		named := "the file names no code page (\\ansicpg)"
+		if r.cpNamed {
+			named = "the file names code page " + strconv.Itoa(r.ansicpg)
+		}
+		r.doc.Warn(gofastcore.SeverityWarning, gofastcore.WarnTextEncodingDetected,
+			"the characters that are not escaped are all valid UTF-8 and were read as UTF-8; "+named)
 	}
 	if r.repaired != "" {
 		r.doc.Warn(gofastcore.SeverityInfo, gofastcore.WarnInputRepaired, r.repaired)

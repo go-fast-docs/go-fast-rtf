@@ -31,11 +31,11 @@ func TestReadError(t *testing.T) {
 	src := `{\rtf1\fromhtml1 ` + strings.Repeat(`{\*\htmltag0 <b>}`, 50) + `}`
 	disk := errors.New("disk error")
 	for _, n := range []int{0, 1, len(src) / 2, len(src) - 1} {
-		if _, err := Extract(context.Background(), &failAfter{src, n, disk}, 1<<20, 10); !errors.Is(err, disk) {
+		if _, err := Extract(context.Background(), &failAfter{src, n, disk}, nil, 1<<20, 10); !errors.Is(err, disk) {
 			t.Errorf("a read failing after %d bytes: error %v", n, err)
 		}
 	}
-	if res, err := Extract(context.Background(), &failAfter{src, len(src) / 2, io.EOF}, 1<<20, 10); err != nil || !res.Found {
+	if res, err := Extract(context.Background(), &failAfter{src, len(src) / 2, io.EOF}, nil, 1<<20, 10); err != nil || !res.Found {
 		t.Errorf("input ending early: %+v, %v", res.Found, err)
 	}
 }
