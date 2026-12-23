@@ -76,8 +76,8 @@ type flow struct {
 	tables []*table
 	defs   []rowDef
 
-	collected []gofastcore.Block // footnotes and comments
-	autoMark  bool               // a footnote with an automatic number
+	collected []later // footnotes and comments
+	autoMark  bool    // a footnote with an automatic number
 	endnote   bool
 	author    string
 	date      string
@@ -611,7 +611,7 @@ func (f *flow) emit(b gofastcore.Block) {
 		}
 	case flowFootnote, flowNote:
 		f.r.holdBlock(&b)
-		f.collected = append(f.collected, b)
+		f.collected = append(f.collected, later{b: b})
 	default:
 		f.r.add(b)
 	}
@@ -662,6 +662,11 @@ func (f *flow) emitLater(list []later) {
 			k := f.keeper()
 			k.cost += l.s.cost
 			k.members = append(k.members, member{at: len(k.boxed), s: l.s, boxed: true, parent: f.parent})
+		case l.s.note && (f.kind == flowFootnote || f.kind == flowNote):
+			// A note in a note: none of its blocks is text of the note
+			// it stands in, which gives them after its own (merge).
+			f.r.hold(int64(l.s.cost))
+			f.collected = append(f.collected, later{s: l.s})
 		default:
 			l.s.flatten(func(b *boxed) { f.emit(b.b) })
 		}
@@ -683,13 +688,18 @@ func (f *flow) end() {
 // merge ends a footnote or comment flow and returns its text as one block,
 // paragraphs separated by line breaks, and what else it held (tables,
 // pictures, notes), which follows it.
-func (f *flow) merge() (text string, spans []gofastcore.Span, hidden gofastcore.Display, loc gofastcore.Location, rest []gofastcore.Block) {
+func (f *flow) merge() (text string, spans []gofastcore.Span, hidden gofastcore.Display, loc gofastcore.Location, rest []later) {
 	f.end()
 	// The paragraphs are lines of one text, joined by core's Lines: a
 	// paragraph hidden whole goes with the line break that sets it apart,
 	// so that taking the spans out gives the note shown.
 	var lines blocktext.Lines
-	for _, b := range f.collected {
+	for i := range f.collected {
+		if f.collected[i].s != nil {
+			rest = append(rest, f.collected[i])
+			continue
+		}
+		b := &f.collected[i].b
 		switch b.Kind {
 		case gofastcore.KindParagraph, gofastcore.KindHeading, gofastcore.KindListItem, gofastcore.KindQuote, gofastcore.KindCode:
 			lines.Add(b.Marker, b.Text, b.Spans, b.DisplayWhole())
@@ -704,7 +714,7 @@ func (f *flow) merge() (text string, spans []gofastcore.Span, hidden gofastcore.
 				}
 			}
 		default:
-			rest = append(rest, b)
+			rest = append(rest, later{b: *b})
 		}
 	}
 	text, spans, hidden = lines.Finish()
