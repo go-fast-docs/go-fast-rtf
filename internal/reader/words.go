@@ -118,6 +118,35 @@ func (r *reader) word(t *token.Token) {
 		return
 	}
 
+	if g.onClose == nil {
+		r.control(g, name, v, has, on)
+		return
+	}
+	// The group has begun a destination already. Another one in it stands
+	// in the first, as if in a group of its own: both end with the group.
+	before, depth := ending{end: g.onClose, flow: g.flow, buf: g.buf, dest: g.dest}, len(r.stack)
+	g.onClose = nil
+	r.control(g, name, v, has, on)
+	switch {
+	case len(r.stack) < depth: // the group was skipped
+	case g.onClose == nil:
+		g.onClose = before.end
+	case depth+r.shared >= r.cfg.MaxGroupDepth:
+		// Past the depth of groups, it ends where it begins, and what
+		// follows is read as what the group held before it.
+		r.depthCut = true
+		end := g.onClose
+		g.onClose = before.end
+		end()
+		g.flow, g.buf, g.dest = before.flow, before.buf, before.dest
+	default:
+		g.outer = append(g.outer, before)
+		r.shared++
+	}
+}
+
+// control reads a control word that is no character, in group g.
+func (r *reader) control(g *group, name string, v int32, has, on bool) {
 	switch g.dest {
 	case dFontTbl:
 		r.fontWord(name, v)
@@ -1014,7 +1043,11 @@ func (r *reader) noteFlow(g *group, kind flowKind) {
 
 func (r *reader) endNote(f *flow, parent *flow) {
 	text, spans, hidden, loc, rest := f.merge()
-	var out []gofastcore.Block
+	// The note and what follows it are kept as a shape keeps its blocks, and
+	// handed on whole: notes in one another cost no more than their
+	// blocks, however deep.
+	k := &shape{note: true}
+	var out []boxed
 	if text != "" {
 		b := gofastcore.Block{Text: text, Spans: spans, Display: hidden, Loc: loc}
 		if f.kind == flowNote {
@@ -1032,29 +1065,44 @@ func (r *reader) endNote(f *flow, parent *flow) {
 		} else {
 			b.Kind = gofastcore.KindFootnote
 		}
-		out = append(out, b)
+		out = append(out, boxed{parent: parent, b: b})
 	}
 	if f.kind == flowFootnote && f.autoMark {
 		if f.endnote {
 			r.endNum++
 			if len(out) > 0 {
-				out[0].Marker = r.noteNumber(r.endNum, r.endFmt)
+				out[0].b.Marker = r.noteNumber(r.endNum, r.endFmt)
 			}
 		} else {
 			r.ftnNum++
 			if len(out) > 0 {
-				out[0].Marker = r.noteNumber(r.ftnNum, r.ftnFmt)
+				out[0].b.Marker = r.noteNumber(r.ftnNum, r.ftnFmt)
 			}
 		}
 	}
-	out = append(out, rest...)
-	for _, b := range out {
-		if parent != nil {
-			r.holdBlock(&b)
-			parent.after = append(parent.after, later{b: b})
-		} else {
-			r.add(b)
+	k.own = out
+	for i := range out {
+		k.cost += heldCost(&out[i].b)
+	}
+	for i := range rest {
+		l := &rest[i]
+		if l.s != nil {
+			k.cost += l.s.cost
+			k.members = append(k.members, member{at: len(k.boxed), s: l.s})
+			continue
 		}
+		k.cost += heldCost(&l.b)
+		k.boxed = append(k.boxed, boxed{parent: parent, b: l.b})
+	}
+	switch {
+	case len(k.own)+len(k.boxed)+len(k.members) == 0:
+	case parent != nil:
+		if k.cost > 0 {
+			r.hold(int64(k.cost))
+		}
+		parent.after = append(parent.after, later{s: k})
+	default:
+		k.flatten(func(b *boxed) { r.add(b.b) })
 	}
 }
 

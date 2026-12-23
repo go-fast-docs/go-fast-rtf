@@ -43,7 +43,8 @@ const (
 // concurrent use. Its fields are the settings that only this library has;
 // everything else is in gofastcore.Options.
 type Extractor struct {
-	// MaxGroupDepth bounds how deeply groups may nest. Zero means
+	// MaxGroupDepth bounds how deeply groups may nest; each further
+	// destination that a group begins counts as a group. Zero means
 	// DefaultMaxGroupDepth; negative means no limit other than the
 	// memory it takes.
 	MaxGroupDepth int

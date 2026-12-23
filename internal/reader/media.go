@@ -36,6 +36,8 @@ type shape struct {
 	// blocks the shape gives costs, its members' with its own (heldCost).
 	// A text box of no shape has a shape that is nothing but this, to keep
 	// its blocks and what ended in it (flow.keeper).
+	// So has a note (endNote), with note set.
+	note    bool
 	boxed   []boxed
 	own     []boxed
 	members []member
@@ -309,14 +311,15 @@ func (r *reader) wordArtBlocks(text string, buf *strbuf, loc gofastcore.Location
 	return out
 }
 
-// inShapeBox reports whether what is being read is in a text box in the
-// shape being read, which holds its pictures as it holds its text: the
-// shape's own text box, or one that is not the shape's and stands in it
-// (flow.shape), such as a drawing object's in the shape's text box. A
-// picture there is that text's, not the shape's own.
+// inShapeBox reports whether what is being read is in a flow of its own in
+// the shape being read, which holds its pictures as it holds its text: the
+// shape's own text box, one that is not the shape's and stands in it
+// (flow.shape), such as a drawing object's in the shape's text box, or a
+// footnote or a comment in either. A picture there is that text's, not the
+// shape's own.
 func (r *reader) inShapeBox() bool {
 	f := r.top().flow
-	return r.shape != nil && f != nil && f.kind == flowBox && f != r.shape.flow
+	return r.shape != nil && f != nil && f != r.shape.flow
 }
 
 // altCut is what a cut wzDescription is reported as.

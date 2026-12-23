@@ -117,6 +117,11 @@ type group struct {
 	star    bool    // the group began with \*
 	first   bool    // no control word has been read in the group yet
 	onClose func()
+	// outer holds what is left to end, the innermost last, where one
+	// group begins several destinations ({\shp\shpinst\shptxt ...}), as
+	// if each stood in a group of its own in the one before it. onClose
+	// ends the last of them.
+	outer   []ending
 	uprSkip bool      // the next child group is the ANSI half of \upr
 	nest    bool      // inside \nesttableprops
 	style   *style    // the style being defined, in the style sheet
@@ -128,6 +133,15 @@ type group struct {
 	facingp, titlepg bool
 	// at is where the group's opening brace is in the file.
 	at int64
+}
+
+// ending ends a destination that another one followed in its group: where
+// the group's text went before that one began, and what ends it.
+type ending struct {
+	end  func()
+	flow *flow
+	buf  *strbuf
+	dest dest
 }
 
 // strbuf collects plain text up to a bound. A buffer of limit 0 takes
@@ -387,7 +401,9 @@ type reader struct {
 	// held is the cost of the blocks and table rows read but not yet
 	// added, since the last paragraph of the body ended; stop is set when
 	// it would not fit the text budget, and reading ends there.
-	held      int64
+	held int64
+	// shared counts the destinations that wait in the open groups' outer.
+	shared    int
 	stop      bool
 	depthCut  bool
 	repaired  string
@@ -540,7 +556,16 @@ func (r *reader) run() error {
 	if err := r.cfg.Raw.Err(); err != nil {
 		return err
 	}
-	if !r.ended && !r.textCut && !r.stop {
+	if r.stop && !r.textCut {
+		// What was read of a footnote, a comment, a text box or a table
+		// cell that is open here is given too, as far as the budget goes.
+		r.skip = 0
+		for len(r.stack) > 0 {
+			r.close()
+		}
+		return nil
+	}
+	if !r.ended && !r.textCut {
 		depth := len(r.stack) + r.skip
 		r.repaired = "the file ends inside " + counted(depth, " group", " groups") + "; it was read as far as it goes"
 		r.skip = 0
@@ -590,13 +615,13 @@ func (r *reader) open() {
 		r.skip = 1
 		return
 	}
-	if len(r.stack) >= r.cfg.MaxGroupDepth {
+	if len(r.stack)+r.shared >= r.cfg.MaxGroupDepth {
 		r.depthCut = true
 		r.skip = 1
 		return
 	}
 	g := *parent
-	g.onClose, g.star, g.first, g.uprSkip, g.kids, g.kidN = nil, false, true, false, nil, 0
+	g.onClose, g.outer, g.star, g.first, g.uprSkip, g.kids, g.kidN = nil, nil, false, true, false, nil, 0
 	g.at = r.tokFrom
 	switch {
 	case parent.kids != nil:
@@ -662,6 +687,15 @@ func (r *reader) close() {
 	if f := g.onClose; f != nil {
 		g.onClose = nil
 		f()
+	}
+	for len(g.outer) > 0 {
+		n := len(g.outer) - 1
+		e := g.outer[n]
+		g.outer[n] = ending{}
+		g.outer = g.outer[:n]
+		r.shared--
+		g.flow, g.buf, g.dest = e.flow, e.buf, e.dest
+		e.end()
 	}
 	if g.dest == dFontTbl {
 		if r.fontDropped {
@@ -1495,8 +1529,8 @@ func (r *reader) cutWarnings(at uint8, warn func(gofastcore.Severity, string, st
 // hold counts the cost of a block or table row that is kept until its
 // paragraph or table ends, and reports whether it fits what is left of the
 // text budget. When it does not, reading stops: what is held is added as
-// far as the budget goes, but for what a footnote, a comment or a text
-// box that is open there holds, which is not finished and is not given.
+// far as the budget goes, with what was read of the footnote, the comment
+// or the text box that is open there (run).
 func (r *reader) hold(cost int64) bool {
 	if left := r.cfg.Text.Left(); cost > left || r.held+cost+gofastcore.BlockCost > left {
 		r.stop = true
