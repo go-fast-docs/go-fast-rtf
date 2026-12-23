@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.16.0 (2026-12-23)
+
+- **Text that is not escaped is read as UTF-8 where all of it in the file is UTF-8**, whatever code page the file names, with the warning `text.encoding_detected`. It was read in the code page: `it’s` was `itâ€™s`, and `Graubünden` `GraubÃ¼nden`.
+  - `\'hh` escapes stay in their code page, and so does text in a double-byte one. If one byte that is not escaped is not UTF-8, nothing changes.
+  - The file is read a second time to decide this, only where it has such a byte, and up to the first that is not UTF-8.
+  - New `TestRawUTF8`, `TestRawUTF8Elsewhere` and `TestRawUTF8Reads`.
+
 ## v0.15.1 (2026-12-23)
 
 - **On go-fast-core v0.15.0.** What the library reads and writes is
