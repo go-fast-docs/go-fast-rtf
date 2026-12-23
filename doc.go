@@ -67,6 +67,9 @@
 //	                          (read as far as it goes), or a date is not a
 //	                          date that can be read (kept as written)
 //	text.tracked_changes      the document has tracked changes
+//	text.encoding_detected    characters that are not escaped are all
+//	                          UTF-8 and were read as UTF-8, whatever code
+//	                          page the document names
 //	text.unmapped_glyphs      bytes in a code page that is not decoded, or
 //	                          with no character in their code page
 //	input.trailing_data       data follows the document's closing brace; its
