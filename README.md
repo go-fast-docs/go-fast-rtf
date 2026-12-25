@@ -7,13 +7,13 @@ library and go-fast modules only.
 
 **Status: v0.16.1 (2026-12-23), on go-fast-core v0.15.0 (schema 0.5).** See [CHANGELOG.md](CHANGELOG.md). Changes not yet released are in [`changelog.d`](changelog.d), one file for each.
 
-**Speed and memory.** Against the Python and Rust tools in use, on 1,250 RTF files from Common Crawl, see [`bench/`](bench/README.md). Go's garbage collector can be given more memory for less work with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the library and its command keep Go's default, 100. The 1,250 files (241 MB), each read from disk as a pipeline does (wall time, peak memory), measured with v0.10.1 on 2026-12-05; go-fast-rtf is the fastest of the tools measured with one worker and level with the `rtf-parser` crate with 24 (0.17 s against 0.16 s; `rtf-parser` fails on 45 files), with the highest accuracy:
+**Speed and memory.** Against the Python and Rust tools in use, on 1,250 RTF files from Common Crawl, see [`bench/`](bench/README.md). Go's garbage collector can be given more memory for less work with `GOGC` in the environment (or `debug.SetGCPercent` in a program); the library and its command keep Go's default, 100. Measured on 2026-12-05 with v0.10.1, go-fast-rtf was the fastest of those tools with one worker and level with the `rtf-parser` crate with 24 (0.17 s against 0.16 s; `rtf-parser` fails on 45 files), with the highest accuracy. The 1,000 RTF files of [the comparison of the series](https://github.com/go-fast-docs/go-fast/blob/main/bench/speed-2026-12-25/REPORT.md) (251 MB), each read from disk and written as Markdown by one process (its wall time and peak memory, the median of 5 runs; measured with v0.16.1, in gofast v0.15.0, on 2026-12-25):
 
 | `GOGC` | One worker | Peak | 24 workers | Peak |
 |---|---|---|---|---|
-| 100 (default) | 0.89 s | 29 MB | 0.16 s | 130 MB |
-| 200 | 0.85 s | 31 MB | 0.15 s | 157 MB |
-| 400 | 0.83 s | 52 MB | 0.14 s | 337 MB |
+| 100 (default) | 1.04 s | 186 MB | 0.23 s | 246 MB |
+| 200 | 0.97 s | 188 MB | 0.22 s | 368 MB |
+| 400 | 0.93 s | 312 MB | 0.20 s | 529 MB |
 
 ## Using it
 
