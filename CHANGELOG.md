@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.16.2 (2026-12-26)
+
+- Built on go-fast-core v0.15.3 (from v0.15.0): a compound file whose container of short streams ends inside its last 64-byte sector is read; an embedded object of this kind was not (go-fast-core #194). The text of blocks is built faster. The output for the 1,000 files of the series' comparison is the same.
+
 ## v0.16.1 (2026-12-23)
 
 - **A group that begins several destinations keeps the text of each.** In
