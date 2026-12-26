@@ -1541,8 +1541,10 @@ func (r *reader) hold(cost int64) bool {
 }
 
 // holdBlock is hold for a block.
-func (r *reader) holdBlock(b *gofastcore.Block) bool {
-	return pictureText(b) || r.hold(int64(heldCost(b)))
+func (r *reader) holdBlock(b *gofastcore.Block) {
+	if !pictureText(b) {
+		r.hold(int64(heldCost(b)))
+	}
 }
 
 // heldCost is the cost holdBlock counts for a block: what the block

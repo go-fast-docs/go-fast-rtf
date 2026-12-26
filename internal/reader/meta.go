@@ -3,6 +3,7 @@ package reader
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -271,8 +272,8 @@ type field struct {
 // that has an address. A field whose instruction is being read is not a
 // link there.
 func (r *reader) linkHref() string {
-	for i := len(r.fields) - 1; i >= 0; i-- {
-		f := r.fields[i]
+	for _, f := range slices.Backward(r.fields) {
+
 		if !f.inResult {
 			return ""
 		}
@@ -291,9 +292,9 @@ const maxFieldDepth = 256
 
 func (r *reader) openField(g *group) {
 	f := &field{instr: newBuf(maxFieldCode)}
-	for i := len(r.fields) - 1; i >= 0; i-- {
-		if r.fields[i].instr == g.buf && g.buf != nil {
-			f.inInstr, f.parent = true, r.fields[i]
+	for _, v := range slices.Backward(r.fields) {
+		if v.instr == g.buf && g.buf != nil {
+			f.inInstr, f.parent = true, v
 			break
 		}
 	}

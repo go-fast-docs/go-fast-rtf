@@ -154,9 +154,8 @@ func (r *reader) control(g *group, name string, v int32, has, on bool) {
 	case dColorTbl:
 		return // colours are not read
 	case dStyleSheet:
-		if r.styleWord(g, name, v, has) {
-			return
-		}
+		r.styleWord(g, name, v, has)
+		return
 	case dListTable, dListOverrideTable:
 		r.listWord(g, name, v, has)
 		return
@@ -857,12 +856,11 @@ func (r *reader) fontWord(name string, v int32) {
 	}
 }
 
-// styleWord reads a control word of a style definition. It reports
-// whether the word was taken.
-func (r *reader) styleWord(g *group, name string, v int32, has bool) bool {
+// styleWord reads a control word of a style definition.
+func (r *reader) styleWord(g *group, name string, v int32, has bool) {
 	st := g.style
 	if st == nil {
-		return true
+		return
 	}
 	on := v != 0 || !has
 	switch name {
@@ -897,7 +895,6 @@ func (r *reader) styleWord(g *group, name string, v int32, has bool) bool {
 	case "nosupersub":
 		st.vert = vertBaseline
 	}
-	return true
 }
 
 // The character properties a style may set.

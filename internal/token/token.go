@@ -389,7 +389,7 @@ func (l *Lexer) controlSlow(t *Token) {
 		switch c {
 		case '\'':
 			var v byte
-			for i := 0; i < 2; i++ {
+			for i := range 2 {
 				d, ok := l.readByte()
 				if !ok {
 					*t = Token{Kind: EOF}

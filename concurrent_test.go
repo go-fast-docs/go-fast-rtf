@@ -45,13 +45,11 @@ func TestConcurrentExtract(t *testing.T) {
 	var wg sync.WaitGroup
 	for round := range 4 {
 		for i, d := range docs {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				if got := render(d); got != want[i] {
 					t.Errorf("round %d, document %d differs", round, i)
 				}
-			}()
+			})
 		}
 	}
 	wg.Wait()
