@@ -302,7 +302,7 @@ func (r *reader) wordArtBlocks(text string, buf *strbuf, loc gofastcore.Location
 		return nil
 	}
 	var out []gofastcore.Block
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			out = append(out, gofastcore.Block{Kind: gofastcore.KindParagraph, Text: line, Loc: loc})
 		}

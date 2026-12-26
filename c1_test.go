@@ -163,7 +163,7 @@ func TestC1FromCodePages(t *testing.T) {
 		{28600, all}, {28603, all}, {28604, all}, {28605, all},
 	} {
 		isC1 := map[int]bool{}
-		for _, h := range strings.Fields(cp.bytes) {
+		for h := range strings.FieldsSeq(cp.bytes) {
 			var b int
 			fmt.Sscanf(h, "%X", &b)
 			isC1[b] = true
