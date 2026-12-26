@@ -1,0 +1,1 @@
+- **The words and characters of fields come from go-fast-core** (`fieldcode`), and the command's `-timeout` too. What the library gives is the same.
