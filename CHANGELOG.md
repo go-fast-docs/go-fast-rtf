@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.16.3 (2026-12-27)
+
+- **The comparison with other tools is the one of the series.** The older one of this repository (`bench/`) is removed; the README links to the figures measured with gofast v0.16.0.
+- **`SECURITY.md`** says what the library promises about files from strangers, what it leaves to the caller, and how to report a problem.
+- **The package documentation has an example that runs** (`ExampleExtract`).
+- **Comments and names say what is so now.** Comments that named phases of the work, tests that no longer exist or people are corrected, and parameters, results and functions nothing used are gone.
+- **The code is written as Go 1.26 has it.** `go fix` was run over it (`min` and `max`, ranges over numbers and the like). Nothing it gives changes.
+- **The workflow that fuzzes is named Weekly.** It was still named Nightly, and has run once a week since 2026-12-24.
+- **The words and characters of fields come from go-fast-core** (`fieldcode`), and the command's `-timeout` too. What the library gives is the same.
+- **On go-fast-core v0.16.0** (was v0.15.3), which counts a reference to white space outside the root element of an XML file (`&#32;`) as text outside it.
+- **The README is short, and what it said in detail is in `docs`**, in a file for each subject: the command, the library, how each kind of file maps, the warnings, the limits, speed. The detailed text is what it was, but for its references to other sections, which are links now.
+
 ## v0.16.2 (2026-12-26)
 
 - Built on go-fast-core v0.15.3 (from v0.15.0): a compound file whose container of short streams ends inside its last 64-byte sector is read; an embedded object of this kind was not (go-fast-core #194). The text of blocks is built faster. The output for the 1,000 files of the series' comparison is the same.
