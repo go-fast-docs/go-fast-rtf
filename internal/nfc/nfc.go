@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package nfc names the number formats of footnotes and endnotes of an
 // RTF file as go-fast-core's numbering takes them: by the control words
 // \ftnn... and \aftnn..., each the code of the same format among those

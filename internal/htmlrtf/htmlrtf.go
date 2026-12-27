@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package htmlrtf de-encapsulates HTML from RTF that encapsulates it, as
 // Outlook stores HTML mail ([MS-OXRTFEX]): the document declares
 // \fromhtml1 in its header, the HTML's markup is in {\*\htmltagN ...}
