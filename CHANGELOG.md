@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.17.0 (2026-12-27)
+
+- **A paragraph in the style Caption, or in one based on it, is a `caption`**, where it was a `paragraph`. The text, and the Markdown written of it, are the same; in HTML it is `<p class="caption">`. In a list, a table cell, a header or a note it is what it was. The four word-processing libraries change together, by the one table of style names in go-fast-core (`KindOfStyle`).
+  - New cases in `TestStyleKinds`, and `TestCaptionElsewhere` for headers and notes; they failed before the change.
+- **Text that a tracked change removed is struck out in Markdown** (`~~March~~`), where it stood as an ordinary paragraph; HTML had it in `<del>` already.
+- **`-exclude-notes[=kinds]`** (`RenderOptions.ExcludeNotes`, `ExcludeNoteKinds`) leaves notes out of Markdown, HTML and text: comments, deleted text, speaker's notes, or only the kinds named, as in `-exclude-notes=comment,deletion`.
+- **On go-fast-core v0.18.0** (was v0.16.0).
+
 ## v0.16.3 (2026-12-27)
 
 - **The comparison with other tools is the one of the series.** The older one of this repository (`bench/`) is removed; the README links to the figures measured with gofast v0.16.0.

@@ -24,6 +24,7 @@ only; JSON always has everything:
 | `-children` (default true) | in Markdown, HTML and text, include embedded documents (here, objects the command reads: embedded RTF files), each after a line naming it (`[child 1: name]` in text, `<!-- child 1: name -->` in Markdown); a child that was not read gives only that line; `-children=false` leaves them out; `-children=separate` writes each embedded document, in every format, as a document of its own after its file, with its `source.origin` (in JSON a line each, also for one input) |
 | `-emphasis` (default true) | in Markdown and HTML, write bold, italic, struck out, code, superscript and subscript text as such, and in Markdown escape the characters of the text that would be read as markup within a line; `-emphasis=false` leaves both out and keeps the links |
 | `-exclude-display[=reasons]` | in Markdown, HTML and text, leave out what the file declares not displayed: all of it (alone, `=true` or `=all`), or with `=reasons` only those reasons (`hidden`, `no_ink`, joined by `,` or `+`); `=false` or `=` turns it off, and any other value, `unknown` included, is an error |
+| `-exclude-notes[=kinds]` | in Markdown, HTML and text, leave out notes: comments, text that tracked changes removed, speaker's notes and the rest, or only the kinds named (`=comment,deletion`); JSON always has everything |
 
 `-spans` reports bold, italic and the like, and links, as spans; it is on for
 Markdown and HTML, which write them, unless `-spans=false` is given. `-images files`

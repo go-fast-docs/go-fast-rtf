@@ -435,6 +435,8 @@ func (r *reader) paraBlock(f *flow, p para, text string, spans []gofastcore.Span
 	switch role {
 	case roleQuote:
 		b.Kind, b.Level = gofastcore.KindQuote, 1
+	case roleCaption:
+		b.Kind = gofastcore.KindCaption
 	case roleCode:
 		b.Kind = gofastcore.KindCode
 	}
@@ -466,6 +468,7 @@ const (
 	roleTitle
 	roleSubtitle
 	roleQuote
+	roleCaption
 	roleCode
 	roleRule // a horizontal line
 )
@@ -558,6 +561,8 @@ func nameKind(name string) (role uint8, level int) {
 		return roleNone, int(k.Level)
 	case k.Kind == gofastcore.KindQuote:
 		return roleQuote, 0
+	case k.Kind == gofastcore.KindCaption:
+		return roleCaption, 0
 	case k.Kind == gofastcore.KindCode:
 		return roleCode, 0
 	case k.Kind == gofastcore.KindThematicBreak:
@@ -571,7 +576,7 @@ func (f *flow) emit(b gofastcore.Block) {
 	switch f.kind {
 	case flowHeader, flowFooter:
 		switch b.Kind {
-		case gofastcore.KindParagraph, gofastcore.KindHeading, gofastcore.KindListItem, gofastcore.KindQuote, gofastcore.KindCode:
+		case gofastcore.KindParagraph, gofastcore.KindHeading, gofastcore.KindListItem, gofastcore.KindQuote, gofastcore.KindCaption, gofastcore.KindCode:
 			b.Kind = gofastcore.KindHeader
 			if f.kind == flowFooter {
 				b.Kind = gofastcore.KindFooter
@@ -701,7 +706,7 @@ func (f *flow) merge() (text string, spans []gofastcore.Span, hidden gofastcore.
 		}
 		b := &f.collected[i].b
 		switch b.Kind {
-		case gofastcore.KindParagraph, gofastcore.KindHeading, gofastcore.KindListItem, gofastcore.KindQuote, gofastcore.KindCode:
+		case gofastcore.KindParagraph, gofastcore.KindHeading, gofastcore.KindListItem, gofastcore.KindQuote, gofastcore.KindCaption, gofastcore.KindCode:
 			lines.Add(b.Marker, b.Text, b.Spans, b.DisplayWhole())
 			// The note's place spans its paragraphs'.
 			if l := b.Loc; l.Length > 0 {
