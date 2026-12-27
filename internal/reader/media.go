@@ -326,7 +326,7 @@ func (r *reader) inShapeBox() bool {
 const altCut = "picture and shape descriptions (wzDescription) are cut at"
 
 // attrAttribute is the key, on a note of type attribute, of the name the
-// format gives the text (go-fast-core's README, note types); altName is
+// format gives the text (go-fast-core's documentation, note types); altName is
 // that name for a picture's alternative text: the shape property
 // wzDescription, of the picture's \picprop or of its shape.
 const (
@@ -1048,7 +1048,7 @@ func (r *reader) endObject(o *object, loc gofastcore.Location) {
 
 // linkedInFields marks the fields whose results are being read as showing
 // a linked object, or with picture a picture linked to a file: such a
-// field is one place with what it shows (core's README,
+// field is one place with what it shows (core's documentation,
 // input.external_reference).
 func (r *reader) linkedInFields(picture bool) {
 	for _, f := range r.fields {

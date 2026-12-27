@@ -233,7 +233,7 @@ func (r *reader) metadata() {
 	if r.generator != nil {
 		gen := strings.TrimSpace(strings.TrimSuffix(r.bufText(r.generator), ";"))
 		// The program that wrote the file is metadata only (core's
-		// README, the stored kinds), as every go-fast library gives it.
+		// documentation, the stored kinds), as every go-fast library gives it.
 		m.Application = gen
 		r.cutBuf(atDoc, "the generator (\\*\\generator) is cut at", r.generator)
 	}
@@ -445,7 +445,7 @@ func (r *reader) openEntry(g *group, name string) {
 // .docx and .rtf. A LINK field whose result is a linked
 // object (linked), or an INCLUDEPICTURE field whose result is a picture
 // linked to a file (pictured), is one place with what it shows, which is
-// counted (core's README, input.external_reference), as go-fast-msbin and
+// counted (core's documentation, input.external_reference), as go-fast-msbin and
 // go-fast-ooxml count them.
 func (r *reader) fieldWarnings(code string, linked, pictured bool) {
 	typ := fieldcode.Type(code)

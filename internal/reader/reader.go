@@ -1354,7 +1354,7 @@ func (r *reader) finish() {
 	}
 	if r.external > 0 {
 		// Worded by core, the same in every library; hyperlinks are not
-		// counted (core's README, input.external_reference).
+		// counted (core's documentation, input.external_reference).
 		r.doc.Warn(gofastcore.SeverityWarning, gofastcore.WarnInputExternalReference, gofastcore.ExternalReferenceMessage(r.external, ""))
 	}
 	// Worded by core, the same in every library: "1 DDE field; none of it
