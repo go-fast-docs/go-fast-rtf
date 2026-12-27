@@ -14,7 +14,7 @@ import (
 	"github.com/go-fast-docs/go-fast-core"
 )
 
-// TestStoredFlag checks every form of the -stored flag (go-fast-core's README, "Commands").
+// TestStoredFlag checks every form of the -stored flag (go-fast-core's documentation, "Commands").
 func TestStoredFlag(t *testing.T) {
 	cases := []struct {
 		args  []string
