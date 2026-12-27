@@ -1,3 +1,6 @@
+// Copyright 2025-2026 Andrew O'Shei
+// SPDX-License-Identifier: Apache-2.0
+
 // Package token splits an RTF stream into tokens: group delimiters,
 // control words, control symbols, runs of text, hexadecimal bytes (\'hh)
 // and binary data (\binN). It reads the stream into a window of its own,
