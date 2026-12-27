@@ -13,7 +13,7 @@ import (
 func TestStyleKinds(t *testing.T) {
 	src := `{\rtf1\ansi{\fonttbl{\f0 Times;}}{\stylesheet{\s0 Normal;}{\s1\sbasedon0 Title;}{\s2 Subtitle;}{\s3 Quote;}` +
 		`{\s4\sbasedon3 My Quote;}{\s5 HTML Preformatted;}{\s6 heading 2,Chapter;}{\s7 Horizontal Line;}{\s8\outlinelevel3 Title;}` +
-		`{\s9 heading 10;}}` +
+		`{\s9 heading 10;}{\s10 caption;}}` +
 		`\pard\plain\s1 The Title\par` +
 		`\pard\plain\s2 A subtitle\par` +
 		`\pard\plain\s3 Quoted.\par` +
@@ -25,6 +25,7 @@ func TestStyleKinds(t *testing.T) {
 		`\pard\plain\s7\par` +
 		`\pard\plain\s8 Titled outline\par` +
 		`\pard\plain\s9 Deep\par` +
+		`\pard\plain\s10 Figure 1\par` +
 		`\trowd\cellx3000\pard\intbl\plain\s5   cell code\cell\row` +
 		`\pard\plain\s5\ls1\ilvl0 listed code\par` +
 		`}`
@@ -48,6 +49,7 @@ func TestStyleKinds(t *testing.T) {
 		{gofastcore.KindThematicBreak, 0, "", ""},
 		{gofastcore.KindHeading, 1, "title", "Titled outline"},
 		{gofastcore.KindHeading, 6, "", "Deep"},
+		{gofastcore.KindCaption, 0, "", "Figure 1"},
 		// In a table, code is text like any other.
 		{gofastcore.KindTable, 0, "", ""},
 		{gofastcore.KindListItem, 1, "", "listed code"},
@@ -64,7 +66,7 @@ func TestStyleKinds(t *testing.T) {
 	if bs[9].Attrs[gofastcore.AttrLevel] != "10" {
 		t.Errorf("heading 10: %+v", bs[9].Attrs)
 	}
-	if got := bs[10].Table.Rows[0][0]; got != "cell code" {
+	if got := bs[11].Table.Rows[0][0]; got != "cell code" {
 		t.Errorf("cell %q", got)
 	}
 	if err := doc.Validate(); err != nil {
